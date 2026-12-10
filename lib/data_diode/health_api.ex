@@ -4,13 +4,14 @@ defmodule DataDiode.HealthAPI do
   Provides comprehensive status without requiring SSH access.
 
   Endpoints:
-  - GET /api/health - Comprehensive health status
-  - GET /api/metrics - Operational metrics
-  - GET /api/environment - Environmental sensor readings
-  - GET /api/network - Network interface status
-  - GET /api/storage - Storage and disk usage
+  - GET /api/health - Comprehensive health status (PUBLIC - no auth required)
+  - GET /api/metrics - Operational metrics (requires X-Auth-Token)
+  - GET /api/environment - Environmental sensor readings (requires X-Auth-Token)
+  - GET /api/network - Network interface status (requires X-Auth-Token)
+  - GET /api/storage - Storage and disk usage (requires X-Auth-Token)
+  - GET /api/uptime - System uptime information (PUBLIC - no auth required)
   - POST /api/restart - Trigger graceful restart (requires auth)
-  - GET /api/uptime - System uptime information
+  - POST /api/shutdown - Trigger graceful shutdown (requires auth)
 
   Authentication uses X-Auth-Token header with configured token.
   """
@@ -50,34 +51,58 @@ defmodule DataDiode.HealthAPI do
   plug(:match)
   plug(:dispatch)
 
-  # Health endpoint
+  # V4 FIX: Authentication middleware for sensitive endpoints
+  defp require_auth(conn) do
+    if authenticate_request(conn) do
+      conn
+    else
+      send_json(conn, 403, %{
+        error: "unauthorized",
+        message: "X-Auth-Token header required"
+      }) |> halt()
+    end
+  end
+
+  # Health endpoint (PUBLIC - no auth required)
   get "/api/health" do
     health = get_comprehensive_health()
     send_json(conn, 200, health)
   end
 
-  # Metrics endpoint
+  # Metrics endpoint (requires authentication - V4 FIX)
   get "/api/metrics" do
-    metrics = get_operational_metrics()
-    send_json(conn, 200, metrics)
+    conn = require_auth(conn)
+    if conn.halted, do: conn, else: (
+      metrics = get_operational_metrics()
+      send_json(conn, 200, metrics)
+    )
   end
 
-  # Environmental monitoring endpoint
+  # Environmental monitoring endpoint (requires authentication - V4 FIX)
   get "/api/environment" do
-    env = get_environmental_status()
-    send_json(conn, 200, env)
+    conn = require_auth(conn)
+    if conn.halted, do: conn, else: (
+      env = get_environmental_status()
+      send_json(conn, 200, env)
+    )
   end
 
-  # Network status endpoint
+  # Network status endpoint (requires authentication - V4 FIX)
   get "/api/network" do
-    network = get_network_status()
-    send_json(conn, 200, network)
+    conn = require_auth(conn)
+    if conn.halted, do: conn, else: (
+      network = get_network_status()
+      send_json(conn, 200, network)
+    )
   end
 
-  # Storage status endpoint
+  # Storage status endpoint (requires authentication - V4 FIX)
   get "/api/storage" do
-    storage = get_storage_status()
-    send_json(conn, 200, storage)
+    conn = require_auth(conn)
+    if conn.halted, do: conn, else: (
+      storage = get_storage_status()
+      send_json(conn, 200, storage)
+    )
   end
 
   # Uptime endpoint

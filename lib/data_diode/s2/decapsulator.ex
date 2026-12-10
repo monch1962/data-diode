@@ -108,9 +108,15 @@ defmodule DataDiode.S2.Decapsulator do
     # Verify integrity
     if :erlang.crc32(header_payload) == checksum do
       <<ip_binary::binary-4, port::integer-unsigned-big-16, payload::binary>> = header_payload
-      # NetworkHelpers.binary_to_ip always returns {:ok, _}, so we can match directly
-      {:ok, ip_string} = NetworkHelpers.binary_to_ip(ip_binary)
-      {:ok, ip_string, port, payload}
+      
+      # V1+V2 FIX: Validate source IP and port
+      with {:ok, ip_string} <- NetworkHelpers.binary_to_ip(ip_binary),
+           {:ok, _validated_ip} <- NetworkHelpers.validate_source_ip!(ip_string),
+           {:ok, _validated_port} <- NetworkHelpers.validate_source_port!(port) do
+        {:ok, ip_string, port, payload}
+      else
+        {:error, reason} -> {:error, reason}
+      end
     else
       {:error, :integrity_check_failed}
     end

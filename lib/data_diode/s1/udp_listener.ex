@@ -9,6 +9,11 @@ defmodule DataDiode.S1.UDPListener do
   alias DataDiode.ConfigHelpers
   alias DataDiode.NetworkHelpers
 
+  # V5 FIX: Limit UDP datagram size to prevent memory exhaustion
+  # Max typical UDP payload: 65507 bytes (65535 frame - 20 IP header - 8 UDP header)
+  # We set the practical limit to 65535 to match typical network constraints
+  @max_udp_datagram 65_535
+
   def start_link(opts \\ []) do
     GenServer.start_link(__MODULE__, opts, Keyword.put_new(opts, :name, __MODULE__))
   end
@@ -41,20 +46,29 @@ defmodule DataDiode.S1.UDPListener do
 
   @impl true
   def handle_info({:udp, _socket, ip, port, data}, state) do
-    src_ip = NetworkHelpers.ip_to_string(ip)
-
-    # Forward to configured Encapsulator
-    # Check if we should call the module function or use the pid/name
-    if is_atom(state.encapsulator) and
-         function_exported?(state.encapsulator, :encapsulate_and_send, 3) do
-      state.encapsulator.encapsulate_and_send(src_ip, port, data)
+    # V5 FIX: Check datagram size before processing
+    if byte_size(data) > @max_udp_datagram do
+      Logger.warning(
+        "S1 UDP: Datagram exceeds max size (#{byte_size(data)} > #{@max_udp_datagram}), dropping"
+      )
+      :inet.setopts(state.socket, active: :once)
+      {:noreply, state}
     else
-      GenServer.cast(state.encapsulator, {:send, src_ip, port, data})
-    end
+      src_ip = NetworkHelpers.ip_to_string(ip)
 
-    # Re-arm
-    :inet.setopts(state.socket, active: :once)
-    {:noreply, state}
+      # Forward to configured Encapsulator
+      # Check if we should call the module function or use the pid/name
+      if is_atom(state.encapsulator) and
+           function_exported?(state.encapsulator, :encapsulate_and_send, 3) do
+        state.encapsulator.encapsulate_and_send(src_ip, port, data)
+      else
+        GenServer.cast(state.encapsulator, {:send, src_ip, port, data})
+      end
+
+      # Re-arm
+      :inet.setopts(state.socket, active: :once)
+      {:noreply, state}
+    end
   end
 
   @impl true

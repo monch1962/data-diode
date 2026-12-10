@@ -13,7 +13,10 @@ defmodule DataDiode.S1.TCPHandler do
           src_ip: String.t(),
           src_port: non_neg_integer(),
           idle_timeout_ms: non_neg_integer(),
-          idle_timer: reference() | nil
+          idle_timer: reference() | nil,
+          packets_this_second: non_neg_integer(),
+          last_quota_refill: integer(),
+          per_connection_rate_limit: non_neg_integer()
         }
 
   # 1MB
@@ -40,6 +43,8 @@ defmodule DataDiode.S1.TCPHandler do
 
   def init({socket, opts}) do
     idle_timeout_ms = Keyword.get(opts, :idle_timeout_ms, ConfigHelpers.s1_idle_timeout_ms())
+    # V3 FIX: Per-connection rate limit (100 packets/sec per connection)
+    per_conn_limit = Keyword.get(opts, :per_connection_rate_limit, 100)
     # Start in passive mode, then activate.
     send(self(), :activate)
 
@@ -49,7 +54,10 @@ defmodule DataDiode.S1.TCPHandler do
        src_ip: "unknown",
        src_port: 0,
        idle_timeout_ms: idle_timeout_ms,
-       idle_timer: nil
+       idle_timer: nil,
+       packets_this_second: 0,
+       last_quota_refill: System.monotonic_time(:second),
+       per_connection_rate_limit: per_conn_limit
      }}
   end
 
@@ -81,20 +89,37 @@ defmodule DataDiode.S1.TCPHandler do
       Logger.warning(
         "S1: Dropping oversized packet (#{byte_size(data)} bytes) from #{state.src_ip}"
       )
+      :inet.setopts(socket, active: :once)
+      {:noreply, %{state | idle_timer: arm(state)}}
     else
-      Logger.debug("S1: Processing #{byte_size(data)} bytes from #{state.src_ip}.")
-      # Delegate to encapsulator
-      target = encapsulator()
-
-      if is_atom(target) and function_exported?(target, :encapsulate_and_send, 3) do
-        target.encapsulate_and_send(state.src_ip, state.src_port, data)
+      # V3 FIX: Check per-connection rate limit
+      state = refill_quota_if_needed(state)
+      
+      if state.packets_this_second >= state.per_connection_rate_limit do
+        Logger.warning(
+          "S1: Per-connection rate limit exceeded for #{state.src_ip}:#{state.src_port}"
+        )
+        :inet.setopts(socket, active: :once)
+        {:noreply, %{state | idle_timer: arm(state)}}
       else
-        GenServer.cast(target, {:send, state.src_ip, state.src_port, data})
+        Logger.debug("S1: Processing #{byte_size(data)} bytes from #{state.src_ip}.")
+        # Delegate to encapsulator
+        target = encapsulator()
+
+        if is_atom(target) and function_exported?(target, :encapsulate_and_send, 3) do
+          target.encapsulate_and_send(state.src_ip, state.src_port, data)
+        else
+          GenServer.cast(target, {:send, state.src_ip, state.src_port, data})
+        end
+
+        # Increment per-connection counter
+        new_state = %{state | packets_this_second: state.packets_this_second + 1}
+        :inet.setopts(socket, active: :once)
+        # Data arrived, so the connection is in use: restart the idle clock.
+        {:noreply, %{new_state | idle_timer: arm(new_state)}}
       end
     end
-
-    :inet.setopts(socket, active: :once)
-    # Data arrived, so the connection is in use: restart the idle clock.
+  end
     {:noreply, %{state | idle_timer: arm(state)}}
   end
 
@@ -171,6 +196,21 @@ defmodule DataDiode.S1.TCPHandler do
 
   defp encapsulator do
     Application.get_env(:data_diode, :encapsulator, DataDiode.S1.Encapsulator)
+  end
+
+  # V3 FIX: Refill per-connection rate limit quota every second
+  defp refill_quota_if_needed(state) do
+    now = System.monotonic_time(:second)
+
+    if now > state.last_quota_refill do
+      # One second has elapsed, reset per-connection quota
+      %{state |
+        packets_this_second: 0,
+        last_quota_refill: now
+      }
+    else
+      state
+    end
   end
 
   # (Re)arms the idle timer, cancelling the previous one. A zero or negative
