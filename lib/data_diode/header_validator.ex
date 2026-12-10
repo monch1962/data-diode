@@ -21,7 +21,7 @@ defmodule DataDiode.HeaderValidator do
         # All headers are safe
         {:ok, headers}
       
-      {bad_name, bad_value} ->
+      {bad_name, _bad_value} ->
         # Found dangerous header
         {:error, "Header contains CRLF or control characters: #{bad_name}"}
     end
