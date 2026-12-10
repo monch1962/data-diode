@@ -88,6 +88,15 @@ in `test/attack_round1_test.exs`.
   attack it exists to observe. Entries are now `%{"ip" => ..., "packets" => ...}`
   maps, with `test/metrics_encoding_test.exs` asserting the whole payload
   survives a JSON round-trip.
+- **`top_source_ips` was dead in production.** `Metrics.track_source_ip/1`
+  existed and was covered by unit tests, but nothing in `lib/` called it, so the
+  field an operator watches to find the source of a flood was always `[]`.
+  `S2.Decapsulator` now attributes each packet whose header verifies, and
+  `test/source_ip_tracking_test.exs` asserts both directions: a valid packet is
+  attributed, a checksum failure is attributed to nobody. Verified on the built
+  image: three frames from `10.0.0.90` and one from `192.168.1.7` produce
+  `[{"ip":"10.0.0.90","packets":3},{"ip":"192.168.1.7","packets":1}]` with the
+  endpoint answering `200`.
 
 #### Test determinism
 

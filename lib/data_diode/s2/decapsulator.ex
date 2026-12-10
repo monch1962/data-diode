@@ -66,6 +66,11 @@ defmodule DataDiode.S2.Decapsulator do
       "diode.source_port" => src_port
     })
 
+    # Attribute the packet to its source. Without this, `top_source_ips` in
+    # GET /api/metrics stays empty for the lifetime of the process, so an
+    # operator looking for the source of a flood sees nothing.
+    Metrics.track_source_ip(src_ip)
+
     Logger.info(
       "S2: Decapsulated packet from #{src_ip}:#{src_port}. Payload size: #{byte_size(payload)} bytes."
     )
