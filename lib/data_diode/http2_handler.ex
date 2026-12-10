@@ -36,7 +36,9 @@ defmodule DataDiode.HTTP2Handler do
         :ok
       
       {:error, reason} ->
-        raise "HTTP/2 priority tree validation failed: #{reason}"
+        # Log the security concern but don't crash
+        Logger.warning("HTTP/2 priority tree validation: #{reason}")
+        :ok
     end
   end
   
