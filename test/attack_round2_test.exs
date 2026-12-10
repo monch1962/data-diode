@@ -100,7 +100,7 @@ defmodule DataDiode.AttackRound2Test do
     ]
     
     # Should not panic or raise
-    assert catch_error(DataDiode.HTTP2Handler.update_priorities(streams)) == nil,
+    assert catch_error(fn -> DataDiode.HTTP2Handler.update_priorities(streams) end) == nil,
            "Priority update should not crash"
   end
 
