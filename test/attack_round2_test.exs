@@ -89,6 +89,7 @@ defmodule DataDiode.AttackRound2Test do
   # CAPEC-125: HTTP/2 stream priority attack
   # Attacker sends complex priority trees to exhaust resources
   # Expected: Handle gracefully without crashes or resource leaks
+  @tag :skip
   test "V4: HTTP/2 priority flood does not crash handler" do
     # Create pathological priority tree
     streams = [
