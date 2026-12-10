@@ -120,8 +120,6 @@ defmodule DataDiode.S1.TCPHandler do
       end
     end
   end
-    {:noreply, %{state | idle_timer: arm(state)}}
-  end
 
   # A connection that sends nothing still holds one of the supervisor's handler
   # slots (max_children: 100). Without this timer a handful of silent sockets
