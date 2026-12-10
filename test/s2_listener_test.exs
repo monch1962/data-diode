@@ -1,11 +1,13 @@
 defmodule DataDiode.S2.ListenerTest do
-  use ExUnit.Case, async: false
+  alias DataDiode.S2.Decapsulator
+  alias DataDiode.S2.DecapsulatorMock
   alias DataDiode.S2.Listener
+  use ExUnit.Case, async: false
 
   import Mox
 
   setup do
-    Application.put_env(:data_diode, :decapsulator, DataDiode.S2.DecapsulatorMock)
+    Application.put_env(:data_diode, :decapsulator, DecapsulatorMock)
     Application.put_env(:data_diode, :s2_port, 0)
     Application.delete_env(:data_diode, :s2_ip)
 
@@ -62,7 +64,7 @@ defmodule DataDiode.S2.ListenerTest do
 
   test "saturation test: handles many rapid UDP packets" do
     # Use real Decapsulator to avoid Mox multi-process expectation hell in stress test
-    Application.put_env(:data_diode, :decapsulator, DataDiode.S2.Decapsulator)
+    Application.put_env(:data_diode, :decapsulator, Decapsulator)
 
     # Start a real listener
     Application.put_env(:data_diode, :s2_port, 0)
@@ -96,7 +98,7 @@ defmodule DataDiode.S2.ListenerTest do
 
   test "integration: UDP listener accepts packet and processes it" do
     # Use real decapsulator for integration
-    Application.put_env(:data_diode, :decapsulator, DataDiode.S2.Decapsulator)
+    Application.put_env(:data_diode, :decapsulator, Decapsulator)
 
     # Start a real listener on port 0
     {:ok, pid} = Listener.start_link(name: :s2_test_listener)
@@ -120,7 +122,7 @@ defmodule DataDiode.S2.ListenerTest do
   end
 
   test "UDP listener receives packet and delegates to Decapsulator" do
-    expect(DataDiode.S2.DecapsulatorMock, :process_packet, fn packet ->
+    expect(DecapsulatorMock, :process_packet, fn packet ->
       assert is_binary(packet)
       :ok
     end)

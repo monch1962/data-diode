@@ -1,4 +1,11 @@
 defmodule GracefulShutdownTest do
+  alias DataDiode.CircuitBreaker
+  alias DataDiode.CircuitBreakerRegistry
+  alias DataDiode.Metrics
+  alias DataDiode.S1.Encapsulator
+  alias DataDiode.S1.Listener
+  alias DataDiode.S2.Decapsulator
+  alias DataDiode.S2.Listener, as: S2Listener
   use ExUnit.Case, async: false
   require Logger
 
@@ -11,7 +18,7 @@ defmodule GracefulShutdownTest do
       Logger.info("ShutdownTest: Testing buffer flush...")
 
       # This should not raise any errors
-      result = DataDiode.S2.Decapsulator.flush_buffers()
+      result = Decapsulator.flush_buffers()
 
       assert result == :ok
 
@@ -24,7 +31,7 @@ defmodule GracefulShutdownTest do
       Logger.info("ShutdownTest: Testing flush with sync issues...")
 
       # Even if sync has issues, it should return :ok
-      result = DataDiode.S2.Decapsulator.flush_buffers()
+      result = Decapsulator.flush_buffers()
 
       assert result == :ok
 
@@ -37,7 +44,7 @@ defmodule GracefulShutdownTest do
       Logger.info("ShutdownTest: Testing UDP socket cleanup...")
 
       # Get the existing Encapsulator or start a new one
-      pid = Process.whereis(DataDiode.S1.Encapsulator)
+      pid = Process.whereis(Encapsulator)
 
       if pid do
         # Use the existing one
@@ -54,7 +61,7 @@ defmodule GracefulShutdownTest do
         Process.sleep(200)
 
         # Verify new process has a new socket
-        new_pid = Process.whereis(DataDiode.S1.Encapsulator)
+        new_pid = Process.whereis(Encapsulator)
         assert new_pid != nil
 
         if new_pid != pid do
@@ -65,7 +72,7 @@ defmodule GracefulShutdownTest do
         end
       else
         # Start a fresh Encapsulator
-        {:ok, pid} = DataDiode.S1.Encapsulator.start_link([])
+        {:ok, pid} = Encapsulator.start_link([])
 
         # Get the state to verify socket exists
         state = :sys.get_state(pid)
@@ -87,7 +94,7 @@ defmodule GracefulShutdownTest do
       Logger.info("ShutdownTest: Testing socket cleanup with closed socket...")
 
       # Use existing encapsulator or start a new one
-      pid = Process.whereis(DataDiode.S1.Encapsulator)
+      pid = Process.whereis(Encapsulator)
 
       pid =
         if pid do
@@ -95,7 +102,7 @@ defmodule GracefulShutdownTest do
           pid
         else
           # Start a new one
-          {:ok, pid} = DataDiode.S1.Encapsulator.start_link([])
+          {:ok, pid} = Encapsulator.start_link([])
           pid
         end
 
@@ -156,15 +163,15 @@ defmodule GracefulShutdownTest do
       Application.ensure_all_started(:data_diode)
 
       # Flush buffers before shutdown
-      DataDiode.S2.Decapsulator.flush_buffers()
+      Decapsulator.flush_buffers()
 
       # Stop the application
       Application.stop(:data_diode)
 
       # Verify all processes are gone
-      assert Process.whereis(DataDiode.S1.Encapsulator) == nil
-      assert Process.whereis(DataDiode.S1.Listener) == nil
-      assert Process.whereis(DataDiode.S2.Listener) == nil
+      assert Process.whereis(Encapsulator) == nil
+      assert Process.whereis(Listener) == nil
+      assert Process.whereis(S2Listener) == nil
 
       Logger.info("ShutdownTest: Application shut down cleanly")
 
@@ -178,9 +185,9 @@ defmodule GracefulShutdownTest do
 
       # Record which processes are running
       initial_processes = [
-        DataDiode.Metrics,
-        DataDiode.S1.Encapsulator,
-        DataDiode.S2.Listener
+        Metrics,
+        Encapsulator,
+        S2Listener
       ]
 
       # Verify they're all running
@@ -209,26 +216,26 @@ defmodule GracefulShutdownTest do
       Application.ensure_all_started(:data_diode)
 
       # Explicitly start the circuit breaker
-      {:ok, pid} = DataDiode.CircuitBreaker.start_link(:test_restart)
+      {:ok, pid} = CircuitBreaker.start_link(:test_restart)
 
       # Get initial state
-      initial_state = DataDiode.CircuitBreaker.get_state(:test_restart)
+      initial_state = CircuitBreaker.get_state(:test_restart)
       assert initial_state.state == :closed
 
       # Simulate some activity to change state
-      DataDiode.CircuitBreaker.call(:test_restart, fn -> :ok end)
+      CircuitBreaker.call(:test_restart, fn -> :ok end)
 
       # Stop the circuit breaker
       GenServer.stop(pid)
 
       # Verify it's stopped
-      assert Process.whereis(DataDiode.CircuitBreakerRegistry) != nil
+      assert Process.whereis(CircuitBreakerRegistry) != nil
 
       # Restart the circuit breaker
-      {:ok, _new_pid} = DataDiode.CircuitBreaker.start_link(:test_restart)
+      {:ok, _new_pid} = CircuitBreaker.start_link(:test_restart)
 
       # Get new state (should be reset to closed)
-      new_state = DataDiode.CircuitBreaker.get_state(:test_restart)
+      new_state = CircuitBreaker.get_state(:test_restart)
 
       # State should be valid and in closed state
       assert Map.has_key?(new_state, :state)
@@ -246,7 +253,7 @@ defmodule GracefulShutdownTest do
 
       Application.ensure_all_started(:data_diode)
 
-      port = DataDiode.S1.Listener.port()
+      port = Listener.port()
 
       # Create a connection
       {:ok, socket} = :gen_tcp.connect({127, 0, 0, 1}, port, [:binary], 1000)

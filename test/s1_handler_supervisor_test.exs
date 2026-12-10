@@ -1,6 +1,7 @@
 defmodule DataDiode.S1.HandlerSupervisorTest do
-  use ExUnit.Case, async: false
   alias DataDiode.S1.HandlerSupervisor
+  alias DataDiode.S1.Listener
+  use ExUnit.Case, async: false
 
   # Ensure application is started for all tests
   setup do
@@ -35,7 +36,7 @@ defmodule DataDiode.S1.HandlerSupervisorTest do
     # Start a real listener to accept connections
     port = 8092
     Application.put_env(:data_diode, :s1_port, port)
-    {:ok, l_pid} = DataDiode.S1.Listener.start_link(name: :stress_test_listener)
+    {:ok, l_pid} = Listener.start_link(name: :stress_test_listener)
 
     # Rapidly connect and disconnect 50 clients
     Enum.each(1..50, fn _ ->
@@ -47,7 +48,7 @@ defmodule DataDiode.S1.HandlerSupervisorTest do
     Process.sleep(100)
 
     # Just verify the supervisor is still alive and responsive
-    assert %{active: _} = DynamicSupervisor.count_children(DataDiode.S1.HandlerSupervisor)
+    assert %{active: _} = DynamicSupervisor.count_children(HandlerSupervisor)
 
     GenServer.stop(l_pid)
   end

@@ -16,6 +16,8 @@ defmodule DataDiode.EnvironmentalMonitor do
   use GenServer
   require Logger
 
+  alias DataDiode.S2.Decapsulator
+
   @type temp_reading :: float() | :unknown
   @type humidity_reading :: float() | :unknown
 
@@ -107,12 +109,10 @@ defmodule DataDiode.EnvironmentalMonitor do
   end
 
   defp get_thermal_state_from_server do
-    try do
-      %{thermal_state: state} = GenServer.call(__MODULE__, :get_thermal_state)
-      state
-    rescue
-      _ -> @normal_state
-    end
+    %{thermal_state: state} = GenServer.call(__MODULE__, :get_thermal_state)
+    state
+  rescue
+    _ -> @normal_state
   end
 
   @doc """
@@ -478,16 +478,16 @@ defmodule DataDiode.EnvironmentalMonitor do
 
     # Flush all buffers
     Logger.info("EnvironmentalMonitor: Flushing Decapsulator buffers")
-    DataDiode.S2.Decapsulator.flush_buffers()
+    Decapsulator.flush_buffers()
 
     # Sync filesystem
-    System.cmd("sync", [])
+    DataDiode.SystemControl.run_command("sync", [])
 
-    # Shutdown in 1 minute (disabled in test environment)
+    # Power off in 1 minute (disabled in test environment)
     if Application.get_env(:data_diode, :enable_emergency_shutdown, false) do
       spawn(fn ->
         Process.sleep(1000)
-        System.cmd("shutdown", ["-h", "+1"])
+        DataDiode.SystemControl.run(:power_off)
       end)
     else
       Logger.warning("EnvironmentalMonitor: Emergency shutdown disabled by configuration")

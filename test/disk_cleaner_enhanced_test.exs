@@ -1,4 +1,5 @@
 defmodule DataDiode.DiskCleanerEnhancedTest do
+  alias DataDiode.DiskCleaner
   use ExUnit.Case, async: false
   import ExUnit.CaptureLog
 
@@ -14,7 +15,7 @@ defmodule DataDiode.DiskCleanerEnhancedTest do
     temp_dir
   end
 
-  doctest DataDiode.DiskCleaner
+  doctest DiskCleaner
 
   # Ensure application is started for all tests
   setup do
@@ -43,13 +44,13 @@ defmodule DataDiode.DiskCleanerEnhancedTest do
     end
 
     test "starts successfully" do
-      pid = Process.whereis(DataDiode.DiskCleaner)
+      pid = Process.whereis(DiskCleaner)
       assert Process.alive?(pid)
     end
 
     test "performs cleanup operation" do
       # Trigger cleanup via send (handle_info)
-      pid = Process.whereis(DataDiode.DiskCleaner)
+      pid = Process.whereis(DiskCleaner)
       send(pid, :cleanup)
 
       # Should not crash
@@ -85,7 +86,7 @@ defmodule DataDiode.DiskCleanerEnhancedTest do
     test "triggers emergency cleanup", %{temp_dir: temp_dir} do
       # Emergency cleanup is triggered automatically when disk is full
       # We can test this by triggering a regular cleanup which may include emergency cleanup
-      pid = Process.whereis(DataDiode.DiskCleaner)
+      pid = Process.whereis(DiskCleaner)
       send(pid, :cleanup)
       Process.sleep(100)
 
@@ -95,7 +96,7 @@ defmodule DataDiode.DiskCleanerEnhancedTest do
     end
 
     test "continues after emergency cleanup" do
-      pid = Process.whereis(DataDiode.DiskCleaner)
+      pid = Process.whereis(DiskCleaner)
       send(pid, :cleanup)
       Process.sleep(100)
 
@@ -119,7 +120,7 @@ defmodule DataDiode.DiskCleanerEnhancedTest do
     end
 
     test "triggers log rotation" do
-      pid = Process.whereis(DataDiode.DiskCleaner)
+      pid = Process.whereis(DiskCleaner)
       send(pid, :rotate_logs)
 
       # Should not crash
@@ -159,7 +160,7 @@ defmodule DataDiode.DiskCleanerEnhancedTest do
     end
 
     test "performs integrity check" do
-      pid = Process.whereis(DataDiode.DiskCleaner)
+      pid = Process.whereis(DiskCleaner)
       send(pid, :check_integrity)
 
       # Should not crash
@@ -169,7 +170,7 @@ defmodule DataDiode.DiskCleanerEnhancedTest do
     test "logs integrity results" do
       log =
         capture_log(fn ->
-          pid = Process.whereis(DataDiode.DiskCleaner)
+          pid = Process.whereis(DiskCleaner)
           send(pid, :check_integrity)
           Process.sleep(100)
         end)
@@ -220,7 +221,7 @@ defmodule DataDiode.DiskCleanerEnhancedTest do
       Process.sleep(200)
 
       # Should still be alive
-      pid = Process.whereis(DataDiode.DiskCleaner)
+      pid = Process.whereis(DiskCleaner)
       assert Process.alive?(pid)
     end
 
@@ -228,7 +229,7 @@ defmodule DataDiode.DiskCleanerEnhancedTest do
       # Wait for multiple cycles
       Process.sleep(500)
 
-      pid = Process.whereis(DataDiode.DiskCleaner)
+      pid = Process.whereis(DiskCleaner)
       assert Process.alive?(pid)
     end
   end
@@ -236,7 +237,7 @@ defmodule DataDiode.DiskCleanerEnhancedTest do
   describe "error handling" do
     test "handles missing data directory gracefully" do
       # DiskCleaner is already started by the application
-      pid = Process.whereis(DataDiode.DiskCleaner)
+      pid = Process.whereis(DiskCleaner)
       assert Process.alive?(pid)
 
       # Just verify it continues running

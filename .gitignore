@@ -31,3 +31,6 @@ data_diode-*.tar
 /.vscode/
 *.swp
 .DS_Store
+
+# Dialyzer PLTs are machine-specific (they embed absolute build paths)
+priv/plts/

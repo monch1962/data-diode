@@ -1,10 +1,14 @@
 defmodule DataDiode.HealthAPIMockTest do
+  alias DataDiode.HealthAPI
+  alias DataDiode.S1.Encapsulator
+  alias DataDiode.S1.Listener
+  alias DataDiode.S2.Listener, as: S2Listener
   use ExUnit.Case, async: false
   import ExUnit.CaptureLog
 
-  doctest DataDiode.HealthAPI
+  doctest HealthAPI
 
-  @opts DataDiode.HealthAPI.init([])
+  @opts HealthAPI.init([])
 
   # Ensure application is started for all tests
   setup do
@@ -83,9 +87,9 @@ defmodule DataDiode.HealthAPIMockTest do
   describe "process monitoring" do
     test "identifies critical processes" do
       critical_processes = [
-        {DataDiode.S1.Listener, "S1.Listener"},
-        {DataDiode.S2.Listener, "S2.Listener"},
-        {DataDiode.S1.Encapsulator, "S1.Encapsulator"}
+        {Listener, "S1.Listener"},
+        {S2Listener, "S2.Listener"},
+        {Encapsulator, "S1.Encapsulator"}
       ]
 
       Enum.each(critical_processes, fn {module, name} ->

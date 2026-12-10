@@ -1,6 +1,6 @@
 defmodule DataDiode.ConfigValidatorTest do
-  use ExUnit.Case, async: false
   alias DataDiode.ConfigValidator
+  use ExUnit.Case, async: false
 
   setup do
     # Store original values to restore after tests

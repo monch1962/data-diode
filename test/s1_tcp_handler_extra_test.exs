@@ -1,7 +1,7 @@
 defmodule DataDiode.S1.TCPHandlerExtraTest do
+  alias DataDiode.S1.TCPHandler
   use ExUnit.Case, async: true
   import ExUnit.CaptureLog
-  alias DataDiode.S1.TCPHandler
 
   setup do
     {:ok, listen_sock} = :gen_tcp.listen(0, [:binary, active: false])

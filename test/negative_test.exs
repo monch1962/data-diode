@@ -1,4 +1,9 @@
 defmodule DataDiode.NegativeTest do
+  alias DataDiode.Metrics
+  alias DataDiode.S1.HandlerSupervisor
+  alias DataDiode.S1.Listener
+  alias DataDiode.S2.Decapsulator
+  alias DataDiode.Watchdog
   use ExUnit.Case, async: false
   import ExUnit.CaptureLog
   require Logger
@@ -22,7 +27,7 @@ defmodule DataDiode.NegativeTest do
     Application.put_env(:data_diode, :s1_port, port)
 
     # Start isolated listener
-    {:ok, pid} = DataDiode.S1.Listener.start_link(name: :s1_fuzz_oversized)
+    {:ok, pid} = Listener.start_link(name: :s1_fuzz_oversized)
 
     # 2. Connect
     {:ok, socket} =
@@ -45,7 +50,7 @@ defmodule DataDiode.NegativeTest do
     port = 45_001
     Application.put_env(:data_diode, :s1_port, port)
 
-    {:ok, pid} = DataDiode.S1.Listener.start_link(name: :s1_fuzz_garbage)
+    {:ok, pid} = Listener.start_link(name: :s1_fuzz_garbage)
 
     {:ok, socket} = :gen_tcp.connect(~c"127.0.0.1", port, [:binary, active: false])
 
@@ -64,11 +69,11 @@ defmodule DataDiode.NegativeTest do
 
     # 1. Packet too short (3 bytes)
     assert {:error, :invalid_packet_size_or_missing_checksum} =
-             DataDiode.S2.Decapsulator.process_packet(<<1, 2, 3>>)
+             Decapsulator.process_packet(<<1, 2, 3>>)
 
     # 2. Packet with just header but no checksum
     assert {:error, :invalid_packet_size_or_missing_checksum} =
-             DataDiode.S2.Decapsulator.process_packet(<<1, 2, 3, 4, 5, 6>>)
+             Decapsulator.process_packet(<<1, 2, 3, 4, 5, 6>>)
   end
 
   test "Configuration Robustness: Invalid Port Type" do
@@ -81,7 +86,7 @@ defmodule DataDiode.NegativeTest do
     assert capture_log(fn ->
              # We try to start the listener directly with the bad config
              # Pass a unique name to bypass "already started" check for the default name
-             res = DataDiode.S1.Listener.start_link(name: :s1_config_robustness)
+             res = Listener.start_link(name: :s1_config_robustness)
              # It might return {:error, ...} or exit
              assert match?({:error, _}, res) or match?({:ok, _}, res) == false
            end)
@@ -99,7 +104,7 @@ defmodule DataDiode.NegativeTest do
     Application.put_env(:data_diode, :watchdog_max_temp, 80.0)
 
     # 2. Start Watchdog in isolation
-    {:ok, pid} = DataDiode.Watchdog.start_link(name: :watchdog_thermal_test)
+    {:ok, pid} = Watchdog.start_link(name: :watchdog_thermal_test)
 
     # 3. Force a pulse check
     send(pid, :pulse)
@@ -126,7 +131,7 @@ defmodule DataDiode.NegativeTest do
     # We rely on the generic {:error, reason} handling in write_to_secure_storage
     # triggering Metrics.inc_errors() and logging.
 
-    DataDiode.Metrics.reset_stats()
+    Metrics.reset_stats()
 
     # Get original data_dir to restore later
     original_data_dir = Application.get_env(:data_diode, :data_dir)
@@ -155,11 +160,11 @@ defmodule DataDiode.NegativeTest do
 
     assert capture_log(fn ->
              # It returns generic error
-             assert {:error, _} = DataDiode.S2.Decapsulator.process_packet(full_packet)
+             assert {:error, _} = Decapsulator.process_packet(full_packet)
            end) =~ "S2: Secure write failed"
 
     # Verify metrics increased
-    stats = DataDiode.Metrics.get_stats()
+    stats = Metrics.get_stats()
     assert stats.error_count
   end
 
@@ -170,7 +175,7 @@ defmodule DataDiode.NegativeTest do
     port = 45_005
     Application.put_env(:data_diode, :s1_port, port)
 
-    {:ok, pid} = DataDiode.S1.Listener.start_link(name: :s1_flap_test)
+    {:ok, pid} = Listener.start_link(name: :s1_flap_test)
     # Listener needs the Supervisor to spawn handlers (already running in app)
 
     # 1. Connect Success
@@ -199,7 +204,7 @@ defmodule DataDiode.NegativeTest do
         flunk("Listener failed to recover after flapping: #{inspect(reason)}")
     end
 
-    wait_until_empty(DataDiode.S1.HandlerSupervisor, 50)
+    wait_until_empty(HandlerSupervisor, 50)
     GenServer.stop(pid)
   end
 
@@ -208,7 +213,7 @@ defmodule DataDiode.NegativeTest do
   test "Edge Case: Persistence Unique Filenames" do
     # Verify two writes of the same data produce DIFFERENT filenames
     # This indirectly checks that our random token logic is working
-    DataDiode.Metrics.reset_stats()
+    Metrics.reset_stats()
 
     tmp_dir = Path.join(System.tmp_dir!(), "diode_unique_test")
     File.mkdir_p!(tmp_dir)
@@ -219,8 +224,8 @@ defmodule DataDiode.NegativeTest do
     full_packet = packet <> <<checksum::32>>
 
     # Write twice
-    assert :ok = DataDiode.S2.Decapsulator.process_packet(full_packet)
-    assert :ok = DataDiode.S2.Decapsulator.process_packet(full_packet)
+    assert :ok = Decapsulator.process_packet(full_packet)
+    assert :ok = Decapsulator.process_packet(full_packet)
 
     # List files
     files = File.ls!(tmp_dir)
@@ -230,7 +235,7 @@ defmodule DataDiode.NegativeTest do
   end
 
   test "Edge Case: Zero-Byte Payload" do
-    DataDiode.Metrics.reset_stats()
+    Metrics.reset_stats()
     tmp_dir = Path.join(System.tmp_dir!(), "diode_zero_test")
     File.mkdir_p!(tmp_dir)
     Application.put_env(:data_diode, :data_dir, tmp_dir)
@@ -240,7 +245,7 @@ defmodule DataDiode.NegativeTest do
     checksum = :erlang.crc32(packet)
     full_packet = packet <> <<checksum::32>>
 
-    assert :ok = DataDiode.S2.Decapsulator.process_packet(full_packet)
+    assert :ok = Decapsulator.process_packet(full_packet)
 
     # Should produce a file with 0 bytes? or just headers?
     # Our Decapsulator writes plain payload. So it should be a 0-byte file.
@@ -259,7 +264,7 @@ defmodule DataDiode.NegativeTest do
     port = 45_009
     Application.put_env(:data_diode, :s1_port, port)
 
-    {:ok, pid} = DataDiode.S1.Listener.start_link(name: :s1_dos_test)
+    {:ok, pid} = Listener.start_link(name: :s1_dos_test)
 
     sockets =
       for _ <- 1..110 do
@@ -277,7 +282,7 @@ defmodule DataDiode.NegativeTest do
     Enum.each(sockets, fn s -> if s, do: :gen_tcp.close(s) end)
 
     # Wait for handlers to exit (important for test isolation)
-    wait_until_empty(DataDiode.S1.HandlerSupervisor, 50)
+    wait_until_empty(HandlerSupervisor, 50)
 
     GenServer.stop(pid)
   end

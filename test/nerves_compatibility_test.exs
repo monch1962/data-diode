@@ -1,4 +1,7 @@
 defmodule DataDiode.NervesCompatibilityTest do
+  alias DataDiode.Supervisor, as: DataDiodeSupervisor
+  alias DataDiode.SystemMonitor
+
   @moduledoc """
   Verify that the application is compatible with the Nerves Project (firmware-based) packaging.
   This audits for hardcoded paths and shell dependencies that might not exist in a minimal Nerves image.
@@ -44,7 +47,7 @@ defmodule DataDiode.NervesCompatibilityTest do
     # Nerves uses BusyBox. We need to ensure System.cmd calls are minimal or conditional.
 
     # SystemMonitor uses `df -h`
-    if Code.ensure_loaded?(DataDiode.SystemMonitor) do
+    if Code.ensure_loaded?(SystemMonitor) do
       # This is more of a manual review check, but we can verify the module compiles and exists.
       assert true
     end
@@ -82,8 +85,8 @@ defmodule DataDiode.NervesCompatibilityTest do
 
   test "verify supervision tree is autonomous" do
     # Nerves relies on the supervision tree being the primary entry point (no systemd).
-    # Since we are using DataDiode.Application, this is guaranteed.
+    # Since we are using the application module, this is guaranteed.
     # In a test environment, it's already started, so we just check if the supervisor is alive.
-    assert Process.whereis(DataDiode.Supervisor) != nil
+    assert Process.whereis(DataDiodeSupervisor) != nil
   end
 end

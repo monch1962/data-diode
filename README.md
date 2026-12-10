@@ -303,6 +303,7 @@ them. Verified by `test/attack_round1_test.exs`.
 | **R8** | Per-IP limiter map grew with every new source address (spoofable on UDP ingress) and each address got a fresh window | Table capped (10 000) with oldest-window eviction in batches; the global bucket remains the hard ceiling |
 | **R9** | `get_state` re-entered its own GenServer when `thermal_state` was nil (`process attempted to call itself`), crashing the monitor and taking the health endpoint with it | Thermal state is passed explicitly through the evaluation path; no server call from inside a handler |
 | **R10** | `config/runtime.exs` shipped a literal default token committed to the repo — a published credential for the control endpoint | No default; `HEALTH_API_TOKEN` is read with no fallback, and a config-guard test fails if one is reintroduced |
+| **R11** | Control actions answered `200` while running a binary the image does not ship (`shutdown` is absent from alpine's busybox), so restart/shutdown silently did nothing and the request process crashed on `:enoent` | `DataDiode.SystemControl` resolves the first command the host actually has (`shutdown -r/-h +1`, else `reboot`/`poweroff`/`halt`), refuses unknown actions instead of defaulting to a power command, and runs it through a non-raising `run_command/2`. Endpoints answer `503 control_unavailable` only when nothing resolves |
 
 ### Running Security Tests
 

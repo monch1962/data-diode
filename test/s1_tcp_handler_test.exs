@@ -1,10 +1,11 @@
 defmodule DataDiode.S1.TCPHandlerTest do
-  use ExUnit.Case, async: false
+  alias DataDiode.S1.EncapsulatorMock
   alias DataDiode.S1.TCPHandler
+  use ExUnit.Case, async: false
   import Mox
 
   setup do
-    Application.put_env(:data_diode, :encapsulator, DataDiode.S1.EncapsulatorMock)
+    Application.put_env(:data_diode, :encapsulator, EncapsulatorMock)
     :ok = set_mox_global()
 
     on_exit(fn ->
@@ -47,7 +48,7 @@ defmodule DataDiode.S1.TCPHandlerTest do
     payload = "Hello World"
 
     # Expectation: Encapsulator should be called
-    expect(DataDiode.S1.EncapsulatorMock, :encapsulate_and_send, fn _ip, _port, data ->
+    expect(EncapsulatorMock, :encapsulate_and_send, fn _ip, _port, data ->
       assert data == payload
       :ok
     end)

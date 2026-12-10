@@ -1,11 +1,14 @@
 defmodule DataDiode.EnvironmentalMonitorTest do
+  alias DataDiode.EnvironmentalMonitor
+  alias DataDiode.HardwareFixtures
+  alias DataDiode.MissingHardware
   use ExUnit.Case, async: false
   import ExUnit.CaptureLog
-  import DataDiode.MissingHardware
-  import DataDiode.HardwareFixtures
+  import MissingHardware
+  import HardwareFixtures
   require Logger
 
-  doctest DataDiode.EnvironmentalMonitor
+  doctest EnvironmentalMonitor
 
   # Ensure application is started for all tests
   setup do
@@ -25,7 +28,7 @@ defmodule DataDiode.EnvironmentalMonitorTest do
       )
 
       on_exit(fn ->
-        DataDiode.HardwareFixtures.cleanup(%{temp_dir: temp_dir})
+        HardwareFixtures.cleanup(%{temp_dir: temp_dir})
         Application.delete_env(:data_diode, :thermal_zone_path)
       end)
 
@@ -33,17 +36,17 @@ defmodule DataDiode.EnvironmentalMonitorTest do
     end
 
     test "reads CPU temperature correctly" do
-      readings = DataDiode.EnvironmentalMonitor.monitor_all_zones()
+      readings = EnvironmentalMonitor.monitor_all_zones()
       assert readings.cpu == 45.0
     end
 
     test "handles normal temperature range" do
-      readings = DataDiode.EnvironmentalMonitor.monitor_all_zones()
+      readings = EnvironmentalMonitor.monitor_all_zones()
       assert readings.status == :normal
     end
 
     test "includes timestamp in readings" do
-      readings = DataDiode.EnvironmentalMonitor.monitor_all_zones()
+      readings = EnvironmentalMonitor.monitor_all_zones()
       assert Map.has_key?(readings, :timestamp)
       assert is_integer(readings.timestamp)
     end
@@ -57,7 +60,7 @@ defmodule DataDiode.EnvironmentalMonitorTest do
       Application.put_env(:data_diode, :thermal_zone_path, Path.join(thermal_dir, "temp"))
 
       on_exit(fn ->
-        DataDiode.HardwareFixtures.cleanup(%{temp_dir: temp_dir})
+        HardwareFixtures.cleanup(%{temp_dir: temp_dir})
         Application.delete_env(:data_diode, :thermal_zone_path)
       end)
 
@@ -65,14 +68,14 @@ defmodule DataDiode.EnvironmentalMonitorTest do
     end
 
     test "detects warning temperature" do
-      readings = DataDiode.EnvironmentalMonitor.monitor_all_zones()
+      readings = EnvironmentalMonitor.monitor_all_zones()
       assert readings.status in [:warning_hot, :critical_hot]
     end
 
     test "logs high temperature warning" do
       log =
         capture_log(fn ->
-          DataDiode.EnvironmentalMonitor.monitor_all_zones()
+          EnvironmentalMonitor.monitor_all_zones()
           Process.sleep(50)
         end)
 
@@ -87,7 +90,7 @@ defmodule DataDiode.EnvironmentalMonitorTest do
       Application.put_env(:data_diode, :thermal_zone_path, Path.join(thermal_dir, "temp"))
 
       on_exit(fn ->
-        DataDiode.HardwareFixtures.cleanup(%{temp_dir: temp_dir})
+        HardwareFixtures.cleanup(%{temp_dir: temp_dir})
         Application.delete_env(:data_diode, :thermal_zone_path)
       end)
 
@@ -95,14 +98,14 @@ defmodule DataDiode.EnvironmentalMonitorTest do
     end
 
     test "detects critical temperature" do
-      readings = DataDiode.EnvironmentalMonitor.monitor_all_zones()
+      readings = EnvironmentalMonitor.monitor_all_zones()
       assert readings.status == :critical_hot
     end
 
     test "logs critical temperature alert" do
       log =
         capture_log(fn ->
-          DataDiode.EnvironmentalMonitor.monitor_all_zones()
+          EnvironmentalMonitor.monitor_all_zones()
           Process.sleep(50)
         end)
 
@@ -121,7 +124,7 @@ defmodule DataDiode.EnvironmentalMonitorTest do
       )
 
       on_exit(fn ->
-        DataDiode.HardwareFixtures.cleanup(%{temp_dir: temp_dir})
+        HardwareFixtures.cleanup(%{temp_dir: temp_dir})
         Application.delete_env(:data_diode, :thermal_zone_path)
       end)
 
@@ -129,12 +132,12 @@ defmodule DataDiode.EnvironmentalMonitorTest do
     end
 
     test "returns :unknown for cpu_temp when sensor missing" do
-      readings = DataDiode.EnvironmentalMonitor.monitor_all_zones()
+      readings = EnvironmentalMonitor.monitor_all_zones()
       assert readings.cpu in [:unknown, nil]
     end
 
     test "handles missing sensors gracefully" do
-      readings = DataDiode.EnvironmentalMonitor.monitor_all_zones()
+      readings = EnvironmentalMonitor.monitor_all_zones()
 
       # Should not crash, should return a status
       assert Map.has_key?(readings, :status)
@@ -145,7 +148,7 @@ defmodule DataDiode.EnvironmentalMonitorTest do
     test "logs warning about missing sensors" do
       log =
         capture_log(fn ->
-          DataDiode.EnvironmentalMonitor.monitor_all_zones()
+          EnvironmentalMonitor.monitor_all_zones()
           Process.sleep(100)
         end)
 
@@ -160,7 +163,7 @@ defmodule DataDiode.EnvironmentalMonitorTest do
       Application.put_env(:data_diode, :thermal_zone_path, Path.join(thermal_dir, "temp"))
 
       on_exit(fn ->
-        DataDiode.HardwareFixtures.cleanup(%{temp_dir: temp_dir})
+        HardwareFixtures.cleanup(%{temp_dir: temp_dir})
         Application.delete_env(:data_diode, :thermal_zone_path)
       end)
 
@@ -168,7 +171,7 @@ defmodule DataDiode.EnvironmentalMonitorTest do
     end
 
     test "handles negative temperature values" do
-      readings = DataDiode.EnvironmentalMonitor.monitor_all_zones()
+      readings = EnvironmentalMonitor.monitor_all_zones()
 
       # Should handle -1 error value gracefully or return a valid temperature
       # The actual behavior depends on what sensors are available
@@ -177,12 +180,12 @@ defmodule DataDiode.EnvironmentalMonitorTest do
 
     test "continues monitoring despite sensor error" do
       # Process should not crash
-      pid = Process.whereis(DataDiode.EnvironmentalMonitor)
+      pid = Process.whereis(EnvironmentalMonitor)
       assert pid != nil
       assert Process.alive?(pid)
 
       # Should still be able to get readings
-      readings = DataDiode.EnvironmentalMonitor.monitor_all_zones()
+      readings = EnvironmentalMonitor.monitor_all_zones()
       assert is_map(readings)
     end
   end
@@ -195,7 +198,7 @@ defmodule DataDiode.EnvironmentalMonitorTest do
       Application.put_env(:data_diode, :thermal_zone_path, Path.join(thermal_dir, "temp"))
 
       on_exit(fn ->
-        DataDiode.HardwareFixtures.cleanup(%{temp_dir: temp_dir})
+        HardwareFixtures.cleanup(%{temp_dir: temp_dir})
         Application.delete_env(:data_diode, :thermal_zone_path)
       end)
 
@@ -203,12 +206,12 @@ defmodule DataDiode.EnvironmentalMonitorTest do
     end
 
     test "reads CPU temperature correctly" do
-      readings = DataDiode.EnvironmentalMonitor.monitor_all_zones()
+      readings = EnvironmentalMonitor.monitor_all_zones()
       assert readings.cpu == 50.0
     end
 
     test "returns :unknown for ambient sensors" do
-      readings = DataDiode.EnvironmentalMonitor.monitor_all_zones()
+      readings = EnvironmentalMonitor.monitor_all_zones()
 
       # Storage and ambient sensors might not exist in all systems
       # Just verify we get some reading
@@ -216,7 +219,7 @@ defmodule DataDiode.EnvironmentalMonitorTest do
     end
 
     test "evaluates status based on available sensors only" do
-      readings = DataDiode.EnvironmentalMonitor.monitor_all_zones()
+      readings = EnvironmentalMonitor.monitor_all_zones()
 
       # Should have a valid status even with partial sensors
       assert Map.has_key?(readings, :status)
@@ -236,7 +239,7 @@ defmodule DataDiode.EnvironmentalMonitorTest do
       )
 
       on_exit(fn ->
-        DataDiode.HardwareFixtures.cleanup(%{temp_dir: temp_dir})
+        HardwareFixtures.cleanup(%{temp_dir: temp_dir})
         Application.delete_env(:data_diode, :thermal_zone_path)
       end)
 
@@ -244,7 +247,7 @@ defmodule DataDiode.EnvironmentalMonitorTest do
     end
 
     test "get_current_state returns current readings" do
-      state = DataDiode.EnvironmentalMonitor.get_current_state()
+      state = EnvironmentalMonitor.get_current_state()
       assert is_map(state)
       assert Map.has_key?(state, :cpu)
       assert Map.has_key?(state, :status)
@@ -259,11 +262,11 @@ defmodule DataDiode.EnvironmentalMonitorTest do
       Application.put_env(:data_diode, :thermal_zone_path, Path.join(thermal_dir, "temp"))
 
       on_exit(fn ->
-        DataDiode.HardwareFixtures.cleanup(%{temp_dir: temp_dir})
+        HardwareFixtures.cleanup(%{temp_dir: temp_dir})
         Application.delete_env(:data_diode, :thermal_zone_path)
       end)
 
-      readings = DataDiode.EnvironmentalMonitor.monitor_all_zones()
+      readings = EnvironmentalMonitor.monitor_all_zones()
 
       # Storage should be ~10°C cooler than CPU
       if is_number(readings.cpu) and is_number(readings.storage) do
@@ -281,11 +284,11 @@ defmodule DataDiode.EnvironmentalMonitorTest do
       Application.delete_env(:data_diode, :ambient_temp_sensor)
 
       on_exit(fn ->
-        DataDiode.HardwareFixtures.cleanup(%{temp_dir: temp_dir})
+        HardwareFixtures.cleanup(%{temp_dir: temp_dir})
         Application.delete_env(:data_diode, :thermal_zone_path)
       end)
 
-      readings = DataDiode.EnvironmentalMonitor.monitor_all_zones()
+      readings = EnvironmentalMonitor.monitor_all_zones()
 
       # Ambient should be estimated from CPU (~15°C cooler)
       if is_number(readings.cpu) and is_number(readings.ambient) do
@@ -304,12 +307,12 @@ defmodule DataDiode.EnvironmentalMonitorTest do
       Application.put_env(:data_diode, :ambient_temp_sensor, %{type: :file, path: sensor_file})
 
       on_exit(fn ->
-        DataDiode.HardwareFixtures.cleanup(%{temp_dir: temp_dir})
+        HardwareFixtures.cleanup(%{temp_dir: temp_dir})
         Application.delete_env(:data_diode, :thermal_zone_path)
         Application.delete_env(:data_diode, :ambient_temp_sensor)
       end)
 
-      readings = DataDiode.EnvironmentalMonitor.monitor_all_zones()
+      readings = EnvironmentalMonitor.monitor_all_zones()
 
       # Should read 25.5 from file
       assert readings.ambient == 25.5
@@ -324,11 +327,11 @@ defmodule DataDiode.EnvironmentalMonitorTest do
       Application.delete_env(:data_diode, :humidity_sensor)
 
       on_exit(fn ->
-        DataDiode.HardwareFixtures.cleanup(%{temp_dir: temp_dir})
+        HardwareFixtures.cleanup(%{temp_dir: temp_dir})
         Application.delete_env(:data_diode, :thermal_zone_path)
       end)
 
-      readings = DataDiode.EnvironmentalMonitor.monitor_all_zones()
+      readings = EnvironmentalMonitor.monitor_all_zones()
 
       assert readings.humidity == :unknown
     end
@@ -339,11 +342,11 @@ defmodule DataDiode.EnvironmentalMonitorTest do
       Application.put_env(:data_diode, :humidity_sensor, %{type: :file, path: sensor_file})
 
       on_exit(fn ->
-        DataDiode.HardwareFixtures.cleanup(%{temp_dir: temp_dir})
+        HardwareFixtures.cleanup(%{temp_dir: temp_dir})
         Application.delete_env(:data_diode, :humidity_sensor)
       end)
 
-      readings = DataDiode.EnvironmentalMonitor.monitor_all_zones()
+      readings = EnvironmentalMonitor.monitor_all_zones()
 
       assert readings.humidity == 65.0
     end
@@ -356,11 +359,11 @@ defmodule DataDiode.EnvironmentalMonitorTest do
       Application.put_env(:data_diode, :thermal_zone_path, Path.join(thermal_dir, "temp"))
 
       on_exit(fn ->
-        DataDiode.HardwareFixtures.cleanup(%{temp_dir: temp_dir})
+        HardwareFixtures.cleanup(%{temp_dir: temp_dir})
         Application.delete_env(:data_diode, :thermal_zone_path)
       end)
 
-      readings = DataDiode.EnvironmentalMonitor.monitor_all_zones()
+      readings = EnvironmentalMonitor.monitor_all_zones()
 
       # Should detect critical cold
       assert readings.status in [:critical_cold, :warning_cold]
@@ -376,19 +379,19 @@ defmodule DataDiode.EnvironmentalMonitorTest do
       Application.put_env(:data_diode, :thermal_zone_path, Path.join(thermal_dir, "temp"))
 
       on_exit(fn ->
-        DataDiode.HardwareFixtures.cleanup(%{temp_dir: temp_dir})
+        HardwareFixtures.cleanup(%{temp_dir: temp_dir})
         Application.delete_env(:data_diode, :thermal_zone_path)
       end)
 
       # Read multiple times with different temperatures
-      readings1 = DataDiode.EnvironmentalMonitor.monitor_all_zones()
+      readings1 = EnvironmentalMonitor.monitor_all_zones()
 
       # Process should still be alive
-      pid = Process.whereis(DataDiode.EnvironmentalMonitor)
+      pid = Process.whereis(EnvironmentalMonitor)
       assert Process.alive?(pid)
 
       # Second reading should work
-      readings2 = DataDiode.EnvironmentalMonitor.monitor_all_zones()
+      readings2 = EnvironmentalMonitor.monitor_all_zones()
 
       assert is_map(readings1)
       assert is_map(readings2)
@@ -402,11 +405,11 @@ defmodule DataDiode.EnvironmentalMonitorTest do
       Application.put_env(:data_diode, :ambient_temp_sensor, %{type: :file, path: sensor_file})
 
       on_exit(fn ->
-        DataDiode.HardwareFixtures.cleanup(%{temp_dir: temp_dir})
+        HardwareFixtures.cleanup(%{temp_dir: temp_dir})
         Application.delete_env(:data_diode, :ambient_temp_sensor)
       end)
 
-      readings = DataDiode.EnvironmentalMonitor.monitor_all_zones()
+      readings = EnvironmentalMonitor.monitor_all_zones()
 
       # Should return :unknown for invalid data
       assert readings.ambient == :unknown
@@ -422,7 +425,7 @@ defmodule DataDiode.EnvironmentalMonitorTest do
         Application.delete_env(:data_diode, :ambient_temp_sensor)
       end)
 
-      readings = DataDiode.EnvironmentalMonitor.monitor_all_zones()
+      readings = EnvironmentalMonitor.monitor_all_zones()
 
       # Should return :unknown when file doesn't exist
       assert readings.ambient == :unknown

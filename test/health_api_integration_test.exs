@@ -1,4 +1,6 @@
 defmodule DataDiode.HealthAPIIntegrationTest do
+  alias DataDiode.HealthAPI
+
   @moduledoc """
   Integration tests for HealthAPI HTTP endpoints.
 
@@ -10,7 +12,7 @@ defmodule DataDiode.HealthAPIIntegrationTest do
   import Plug.Conn
   import ExUnit.CaptureLog
 
-  @opts DataDiode.HealthAPI.init([])
+  @opts HealthAPI.init([])
 
   setup do
     # Ensure application is started
@@ -32,7 +34,7 @@ defmodule DataDiode.HealthAPIIntegrationTest do
 
   describe "GET /api/health" do
     test "returns 200 and health status map" do
-      conn = conn(:get, "/api/health") |> DataDiode.HealthAPI.call(@opts)
+      conn = conn(:get, "/api/health") |> HealthAPI.call(@opts)
 
       assert conn.status == 200
       assert {"content-type", "application/json; charset=utf-8"} in conn.resp_headers
@@ -45,7 +47,7 @@ defmodule DataDiode.HealthAPIIntegrationTest do
     end
 
     test "includes system metrics" do
-      conn = conn(:get, "/api/health") |> DataDiode.HealthAPI.call(@opts)
+      conn = conn(:get, "/api/health") |> HealthAPI.call(@opts)
 
       assert {:ok, json} = Jason.decode(conn.resp_body)
       assert Map.has_key?(json, "system")
@@ -59,7 +61,7 @@ defmodule DataDiode.HealthAPIIntegrationTest do
     end
 
     test "includes environmental data" do
-      conn = conn(:get, "/api/health") |> DataDiode.HealthAPI.call(@opts)
+      conn = conn(:get, "/api/health") |> HealthAPI.call(@opts)
 
       assert {:ok, json} = Jason.decode(conn.resp_body)
       assert Map.has_key?(json, "environmental")
@@ -71,7 +73,7 @@ defmodule DataDiode.HealthAPIIntegrationTest do
     end
 
     test "includes network status" do
-      conn = conn(:get, "/api/health") |> DataDiode.HealthAPI.call(@opts)
+      conn = conn(:get, "/api/health") |> HealthAPI.call(@opts)
 
       assert {:ok, json} = Jason.decode(conn.resp_body)
       assert Map.has_key?(json, "network")
@@ -82,7 +84,7 @@ defmodule DataDiode.HealthAPIIntegrationTest do
     end
 
     test "includes storage information" do
-      conn = conn(:get, "/api/health") |> DataDiode.HealthAPI.call(@opts)
+      conn = conn(:get, "/api/health") |> HealthAPI.call(@opts)
 
       assert {:ok, json} = Jason.decode(conn.resp_body)
       assert Map.has_key?(json, "storage")
@@ -94,7 +96,7 @@ defmodule DataDiode.HealthAPIIntegrationTest do
     end
 
     test "includes process information" do
-      conn = conn(:get, "/api/health") |> DataDiode.HealthAPI.call(@opts)
+      conn = conn(:get, "/api/health") |> HealthAPI.call(@opts)
 
       assert {:ok, json} = Jason.decode(conn.resp_body)
       assert Map.has_key?(json, "processes")
@@ -108,7 +110,7 @@ defmodule DataDiode.HealthAPIIntegrationTest do
     end
 
     test "evaluates overall status correctly" do
-      conn = conn(:get, "/api/health") |> DataDiode.HealthAPI.call(@opts)
+      conn = conn(:get, "/api/health") |> HealthAPI.call(@opts)
 
       assert {:ok, json} = Jason.decode(conn.resp_body)
       assert json["overall_status"] in ["healthy", "warning", "degraded", "critical"]
@@ -117,7 +119,7 @@ defmodule DataDiode.HealthAPIIntegrationTest do
 
   describe "GET /api/metrics" do
     test "returns operational metrics" do
-      conn = conn(:get, "/api/metrics") |> DataDiode.HealthAPI.call(@opts)
+      conn = conn(:get, "/api/metrics") |> HealthAPI.call(@opts)
 
       assert conn.status == 200
       assert {:ok, json} = Jason.decode(conn.resp_body)
@@ -128,7 +130,7 @@ defmodule DataDiode.HealthAPIIntegrationTest do
     end
 
     test "includes packet size statistics" do
-      conn = conn(:get, "/api/metrics") |> DataDiode.HealthAPI.call(@opts)
+      conn = conn(:get, "/api/metrics") |> HealthAPI.call(@opts)
 
       assert {:ok, json} = Jason.decode(conn.resp_body)
       assert Map.has_key?(json, "packet_size_min")
@@ -137,7 +139,7 @@ defmodule DataDiode.HealthAPIIntegrationTest do
     end
 
     test "includes protocol counts" do
-      conn = conn(:get, "/api/metrics") |> DataDiode.HealthAPI.call(@opts)
+      conn = conn(:get, "/api/metrics") |> HealthAPI.call(@opts)
 
       assert {:ok, json} = Jason.decode(conn.resp_body)
       assert Map.has_key?(json, "protocol_counts")
@@ -145,7 +147,7 @@ defmodule DataDiode.HealthAPIIntegrationTest do
     end
 
     test "includes source IP tracking" do
-      conn = conn(:get, "/api/metrics") |> DataDiode.HealthAPI.call(@opts)
+      conn = conn(:get, "/api/metrics") |> HealthAPI.call(@opts)
 
       assert {:ok, json} = Jason.decode(conn.resp_body)
       assert Map.has_key?(json, "top_source_ips")
@@ -155,7 +157,7 @@ defmodule DataDiode.HealthAPIIntegrationTest do
 
   describe "GET /api/environment" do
     test "returns environmental readings" do
-      conn = conn(:get, "/api/environment") |> DataDiode.HealthAPI.call(@opts)
+      conn = conn(:get, "/api/environment") |> HealthAPI.call(@opts)
 
       assert conn.status == 200
       assert {:ok, json} = Jason.decode(conn.resp_body)
@@ -167,7 +169,7 @@ defmodule DataDiode.HealthAPIIntegrationTest do
     end
 
     test "includes temperature status" do
-      conn = conn(:get, "/api/environment") |> DataDiode.HealthAPI.call(@opts)
+      conn = conn(:get, "/api/environment") |> HealthAPI.call(@opts)
 
       assert {:ok, json} = Jason.decode(conn.resp_body)
 
@@ -183,7 +185,7 @@ defmodule DataDiode.HealthAPIIntegrationTest do
 
   describe "GET /api/network" do
     test "returns network interface status" do
-      conn = conn(:get, "/api/network") |> DataDiode.HealthAPI.call(@opts)
+      conn = conn(:get, "/api/network") |> HealthAPI.call(@opts)
 
       assert conn.status == 200
       assert {:ok, json} = Jason.decode(conn.resp_body)
@@ -196,7 +198,7 @@ defmodule DataDiode.HealthAPIIntegrationTest do
     end
 
     test "includes interface up/down status when available" do
-      conn = conn(:get, "/api/network") |> DataDiode.HealthAPI.call(@opts)
+      conn = conn(:get, "/api/network") |> HealthAPI.call(@opts)
 
       assert {:ok, json} = Jason.decode(conn.resp_body)
 
@@ -218,7 +220,7 @@ defmodule DataDiode.HealthAPIIntegrationTest do
     end
 
     test "includes timestamp" do
-      conn = conn(:get, "/api/network") |> DataDiode.HealthAPI.call(@opts)
+      conn = conn(:get, "/api/network") |> HealthAPI.call(@opts)
 
       assert {:ok, json} = Jason.decode(conn.resp_body)
       assert Map.has_key?(json["interfaces"], "timestamp")
@@ -226,7 +228,7 @@ defmodule DataDiode.HealthAPIIntegrationTest do
     end
 
     test "includes active connections count" do
-      conn = conn(:get, "/api/network") |> DataDiode.HealthAPI.call(@opts)
+      conn = conn(:get, "/api/network") |> HealthAPI.call(@opts)
 
       assert {:ok, json} = Jason.decode(conn.resp_body)
       assert Map.has_key?(json, "active_connections")
@@ -240,7 +242,7 @@ defmodule DataDiode.HealthAPIIntegrationTest do
       test_file = Path.join(data_dir, "test_file.dat")
       File.write!(test_file, "test data")
 
-      conn = conn(:get, "/api/storage") |> DataDiode.HealthAPI.call(@opts)
+      conn = conn(:get, "/api/storage") |> HealthAPI.call(@opts)
 
       assert conn.status == 200
       assert {:ok, json} = Jason.decode(conn.resp_body)
@@ -252,7 +254,7 @@ defmodule DataDiode.HealthAPIIntegrationTest do
     end
 
     test "includes disk usage information" do
-      conn = conn(:get, "/api/storage") |> DataDiode.HealthAPI.call(@opts)
+      conn = conn(:get, "/api/storage") |> HealthAPI.call(@opts)
 
       assert {:ok, json} = Jason.decode(conn.resp_body)
       assert is_map(json["disk_usage"])
@@ -270,7 +272,7 @@ defmodule DataDiode.HealthAPIIntegrationTest do
       test_file = Path.join(data_dir, "test_file_age.dat")
       File.write!(test_file, "test data")
 
-      conn = conn(:get, "/api/storage") |> DataDiode.HealthAPI.call(@opts)
+      conn = conn(:get, "/api/storage") |> HealthAPI.call(@opts)
 
       assert {:ok, json} = Jason.decode(conn.resp_body)
       assert Map.has_key?(json, "oldest_file_age")
@@ -284,7 +286,7 @@ defmodule DataDiode.HealthAPIIntegrationTest do
 
   describe "GET /api/uptime" do
     test "returns uptime information" do
-      conn = conn(:get, "/api/uptime") |> DataDiode.HealthAPI.call(@opts)
+      conn = conn(:get, "/api/uptime") |> HealthAPI.call(@opts)
 
       assert conn.status == 200
       assert {:ok, json} = Jason.decode(conn.resp_body)
@@ -295,7 +297,7 @@ defmodule DataDiode.HealthAPIIntegrationTest do
     end
 
     test "formats uptime in human readable format" do
-      conn = conn(:get, "/api/uptime") |> DataDiode.HealthAPI.call(@opts)
+      conn = conn(:get, "/api/uptime") |> HealthAPI.call(@opts)
 
       assert {:ok, json} = Jason.decode(conn.resp_body)
       assert is_binary(json["uptime_string"])
@@ -304,7 +306,7 @@ defmodule DataDiode.HealthAPIIntegrationTest do
     end
 
     test "includes start time in ISO8601 format" do
-      conn = conn(:get, "/api/uptime") |> DataDiode.HealthAPI.call(@opts)
+      conn = conn(:get, "/api/uptime") |> HealthAPI.call(@opts)
 
       assert {:ok, json} = Jason.decode(conn.resp_body)
       assert is_binary(json["start_time"])
@@ -320,7 +322,7 @@ defmodule DataDiode.HealthAPIIntegrationTest do
 
       conn =
         conn(:post, "/api/restart")
-        |> DataDiode.HealthAPI.call(@opts)
+        |> HealthAPI.call(@opts)
 
       assert conn.status == 403
       assert {:ok, json} = Jason.decode(conn.resp_body)
@@ -333,7 +335,7 @@ defmodule DataDiode.HealthAPIIntegrationTest do
       conn =
         conn(:post, "/api/restart")
         |> put_req_header("x-auth-token", "secret_token")
-        |> DataDiode.HealthAPI.call(@opts)
+        |> HealthAPI.call(@opts)
 
       assert conn.status == 200
       assert {:ok, json} = Jason.decode(conn.resp_body)
@@ -346,7 +348,7 @@ defmodule DataDiode.HealthAPIIntegrationTest do
 
       conn =
         conn(:post, "/api/shutdown")
-        |> DataDiode.HealthAPI.call(@opts)
+        |> HealthAPI.call(@opts)
 
       assert conn.status == 403
       assert {:ok, json} = Jason.decode(conn.resp_body)
@@ -361,7 +363,7 @@ defmodule DataDiode.HealthAPIIntegrationTest do
           conn =
             conn(:post, "/api/shutdown")
             |> put_req_header("x-auth-token", "secret_token")
-            |> DataDiode.HealthAPI.call(@opts)
+            |> HealthAPI.call(@opts)
 
           assert conn.status == 200
           assert {:ok, json} = Jason.decode(conn.resp_body)
@@ -379,7 +381,7 @@ defmodule DataDiode.HealthAPIIntegrationTest do
 
       conn =
         conn(:post, "/api/restart")
-        |> DataDiode.HealthAPI.call(@opts)
+        |> HealthAPI.call(@opts)
 
       assert conn.status == 403
     end
@@ -387,7 +389,7 @@ defmodule DataDiode.HealthAPIIntegrationTest do
 
   describe "error handling" do
     test "returns 404 for unknown endpoints" do
-      conn = conn(:get, "/api/unknown") |> DataDiode.HealthAPI.call(@opts)
+      conn = conn(:get, "/api/unknown") |> HealthAPI.call(@opts)
 
       assert conn.status == 404
       assert {:ok, json} = Jason.decode(conn.resp_body)
@@ -395,7 +397,7 @@ defmodule DataDiode.HealthAPIIntegrationTest do
     end
 
     test "returns 404 for non-API routes" do
-      conn = conn(:get, "/some/other/path") |> DataDiode.HealthAPI.call(@opts)
+      conn = conn(:get, "/some/other/path") |> HealthAPI.call(@opts)
 
       assert conn.status == 404
       assert {:ok, json} = Jason.decode(conn.resp_body)
@@ -412,7 +414,7 @@ defmodule DataDiode.HealthAPIIntegrationTest do
           conn =
             conn(:post, "/api/restart")
             |> put_req_header("x-auth-token", "test_token")
-            |> DataDiode.HealthAPI.call(@opts)
+            |> HealthAPI.call(@opts)
 
           assert conn.status == 200
 
@@ -431,7 +433,7 @@ defmodule DataDiode.HealthAPIIntegrationTest do
           conn =
             conn(:post, "/api/shutdown")
             |> put_req_header("x-auth-token", "test_token")
-            |> DataDiode.HealthAPI.call(@opts)
+            |> HealthAPI.call(@opts)
 
           assert conn.status == 200
 
@@ -445,7 +447,7 @@ defmodule DataDiode.HealthAPIIntegrationTest do
 
   describe "health status evaluation" do
     test "evaluates system status based on multiple factors" do
-      conn = conn(:get, "/api/health") |> DataDiode.HealthAPI.call(@opts)
+      conn = conn(:get, "/api/health") |> HealthAPI.call(@opts)
 
       assert {:ok, json} = Jason.decode(conn.resp_body)
       status = json["overall_status"]
@@ -462,7 +464,7 @@ defmodule DataDiode.HealthAPIIntegrationTest do
     end
 
     test "includes all critical processes in health check" do
-      conn = conn(:get, "/api/health") |> DataDiode.HealthAPI.call(@opts)
+      conn = conn(:get, "/api/health") |> HealthAPI.call(@opts)
 
       assert {:ok, json} = Jason.decode(conn.resp_body)
       processes = json["processes"]
@@ -485,7 +487,7 @@ defmodule DataDiode.HealthAPIIntegrationTest do
     end
 
     test "includes process alive status" do
-      conn = conn(:get, "/api/health") |> DataDiode.HealthAPI.call(@opts)
+      conn = conn(:get, "/api/health") |> HealthAPI.call(@opts)
 
       assert {:ok, json} = Jason.decode(conn.resp_body)
       processes = json["processes"]
@@ -498,7 +500,7 @@ defmodule DataDiode.HealthAPIIntegrationTest do
     end
 
     test "includes process PID information for alive processes" do
-      conn = conn(:get, "/api/health") |> DataDiode.HealthAPI.call(@opts)
+      conn = conn(:get, "/api/health") |> HealthAPI.call(@opts)
 
       assert {:ok, json} = Jason.decode(conn.resp_body)
       processes = json["processes"]
@@ -513,7 +515,7 @@ defmodule DataDiode.HealthAPIIntegrationTest do
     end
 
     test "includes message queue length for alive processes" do
-      conn = conn(:get, "/api/health") |> DataDiode.HealthAPI.call(@opts)
+      conn = conn(:get, "/api/health") |> HealthAPI.call(@opts)
 
       assert {:ok, json} = Jason.decode(conn.resp_body)
       processes = json["processes"]

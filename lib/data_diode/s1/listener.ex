@@ -6,6 +6,7 @@ defmodule DataDiode.S1.Listener do
   require Logger
 
   alias DataDiode.ConfigHelpers
+  alias DataDiode.ConnectionRateLimiter
   alias DataDiode.NetworkHelpers
   alias DataDiode.S1.HandlerSupervisor
 
@@ -51,20 +52,7 @@ defmodule DataDiode.S1.Listener do
   def handle_info(:accept_loop, listen_socket) do
     case :gen_tcp.accept(listen_socket, 500) do
       {:ok, client_socket} ->
-        # Check connection rate limit before accepting
-        case DataDiode.ConnectionRateLimiter.allow_connection?() do
-          :allow ->
-            Logger.info("S1: New connection accepted.")
-
-            case HandlerSupervisor.start_handler(client_socket) do
-              {:ok, pid} -> :gen_tcp.controlling_process(client_socket, pid)
-              _ -> :gen_tcp.close(client_socket)
-            end
-
-          {:deny, reason} ->
-            Logger.warning("S1: Connection rate limited: #{reason}")
-            :gen_tcp.close(client_socket)
-        end
+        hand_off(client_socket)
 
         send(self(), :accept_loop)
         {:noreply, listen_socket}
@@ -83,6 +71,25 @@ defmodule DataDiode.S1.Listener do
   def handle_info(msg, state) do
     Logger.debug("S1: Listener received unexpected message: #{inspect(msg)}")
     {:noreply, state}
+  end
+
+  # Rate-limit admission and handler start-up for one accepted connection. Split
+  # out of handle_info/2 so the accept loop stays readable and each branch closes
+  # the socket on exactly one path.
+  defp hand_off(client_socket) do
+    case ConnectionRateLimiter.allow_connection?() do
+      :allow ->
+        Logger.info("S1: New connection accepted.")
+
+        case HandlerSupervisor.start_handler(client_socket) do
+          {:ok, pid} -> :gen_tcp.controlling_process(client_socket, pid)
+          _ -> :gen_tcp.close(client_socket)
+        end
+
+      {:deny, reason} ->
+        Logger.warning("S1: Connection rate limited: #{reason}")
+        :gen_tcp.close(client_socket)
+    end
   end
 
   # Helpers

@@ -1,9 +1,10 @@
 defmodule DataDiode.NetworkGuardTest do
+  alias DataDiode.NetworkGuard
   use ExUnit.Case, async: false
   import ExUnit.CaptureLog
   require Logger
 
-  doctest DataDiode.NetworkGuard
+  doctest NetworkGuard
 
   # Ensure application is started for all tests
   setup do
@@ -17,14 +18,14 @@ defmodule DataDiode.NetworkGuardTest do
     end
 
     test "starts successfully" do
-      pid = Process.whereis(DataDiode.NetworkGuard)
+      pid = Process.whereis(NetworkGuard)
       assert pid != nil
       assert Process.alive?(pid)
     end
 
     test "checks network interfaces" do
       # This test handles systems with and without 'ip' command
-      interfaces = DataDiode.NetworkGuard.check_network_interfaces()
+      interfaces = NetworkGuard.check_network_interfaces()
 
       # Should return a map with s1, s2, and timestamp
       assert is_map(interfaces)
@@ -47,7 +48,7 @@ defmodule DataDiode.NetworkGuardTest do
     end
 
     test "tracks interface state over time" do
-      pid = Process.whereis(DataDiode.NetworkGuard)
+      pid = Process.whereis(NetworkGuard)
       assert pid != nil
 
       # Get initial state
@@ -62,7 +63,7 @@ defmodule DataDiode.NetworkGuardTest do
     end
 
     test "continues monitoring without crashing" do
-      pid = Process.whereis(DataDiode.NetworkGuard)
+      pid = Process.whereis(NetworkGuard)
       assert pid != nil
 
       # Should not crash on periodic checks
@@ -121,7 +122,7 @@ defmodule DataDiode.NetworkGuardTest do
 
     test "handles missing interfaces gracefully" do
       # Should not crash even if interfaces don't exist or 'ip' command is unavailable
-      interfaces = DataDiode.NetworkGuard.check_network_interfaces()
+      interfaces = NetworkGuard.check_network_interfaces()
 
       # Should return a map even when interfaces don't exist or command fails
       assert is_map(interfaces)
@@ -139,7 +140,7 @@ defmodule DataDiode.NetworkGuardTest do
 
       # NetworkGuard might or might not log network events depending on configuration
       # The important thing is it continues running
-      pid = Process.whereis(DataDiode.NetworkGuard)
+      pid = Process.whereis(NetworkGuard)
       assert Process.alive?(pid)
     end
   end
@@ -158,13 +159,13 @@ defmodule DataDiode.NetworkGuardTest do
     end
 
     test "starts with single interface config" do
-      pid = Process.whereis(DataDiode.NetworkGuard)
+      pid = Process.whereis(NetworkGuard)
       assert Process.alive?(pid)
     end
 
     test "monitors available interface" do
       # NetworkGuard is already started by the application
-      pid = Process.whereis(DataDiode.NetworkGuard)
+      pid = Process.whereis(NetworkGuard)
       assert Process.alive?(pid)
     end
   end
@@ -183,13 +184,13 @@ defmodule DataDiode.NetworkGuardTest do
     end
 
     test "handles shared interface configuration" do
-      pid = Process.whereis(DataDiode.NetworkGuard)
+      pid = Process.whereis(NetworkGuard)
       assert Process.alive?(pid)
     end
 
     test "monitors shared interface" do
       # NetworkGuard is already started by the application
-      pid = Process.whereis(DataDiode.NetworkGuard)
+      pid = Process.whereis(NetworkGuard)
       assert Process.alive?(pid)
     end
   end
@@ -220,7 +221,7 @@ defmodule DataDiode.NetworkGuardTest do
 
   describe "GenServer callbacks" do
     test "handles periodic interface checks" do
-      pid = Process.whereis(DataDiode.NetworkGuard)
+      pid = Process.whereis(NetworkGuard)
 
       # Trigger check directly - may crash if ip command not available
       send(pid, :check_interfaces)
@@ -229,12 +230,12 @@ defmodule DataDiode.NetworkGuardTest do
       # Process may crash if ip command not available, but should restart
       # Check if either the original pid or new pid is alive
       Process.sleep(200)
-      pid_after = Process.whereis(DataDiode.NetworkGuard)
+      pid_after = Process.whereis(NetworkGuard)
       assert pid_after != nil
     end
 
     test "handles recovery ready message" do
-      pid = Process.whereis(DataDiode.NetworkGuard)
+      pid = Process.whereis(NetworkGuard)
 
       # Simulate recovery from flapping state
       send(pid, :recovery_ready)
@@ -245,7 +246,7 @@ defmodule DataDiode.NetworkGuardTest do
     end
 
     test "has valid state structure" do
-      pid = Process.whereis(DataDiode.NetworkGuard)
+      pid = Process.whereis(NetworkGuard)
 
       # Get state - should have expected structure
       state = :sys.get_state(pid)
@@ -283,7 +284,7 @@ defmodule DataDiode.NetworkGuardTest do
 
   describe "flapping recovery" do
     test "handles flapping penalty expiration" do
-      pid = Process.whereis(DataDiode.NetworkGuard)
+      pid = Process.whereis(NetworkGuard)
 
       # When flapping penalty expires, should send recovery ready message
       # This is internal, but we can verify the process handles the message
@@ -296,7 +297,7 @@ defmodule DataDiode.NetworkGuardTest do
 
   describe "history tracking" do
     test "maintains history of interface states" do
-      pid = Process.whereis(DataDiode.NetworkGuard)
+      pid = Process.whereis(NetworkGuard)
 
       state = :sys.get_state(pid)
       assert is_list(state.history)
@@ -312,7 +313,7 @@ defmodule DataDiode.NetworkGuardTest do
     end
 
     test "history entries contain correct structure" do
-      pid = Process.whereis(DataDiode.NetworkGuard)
+      pid = Process.whereis(NetworkGuard)
 
       # Manually add a history entry
       current_state = %{
@@ -334,7 +335,7 @@ defmodule DataDiode.NetworkGuardTest do
 
       # Verify entry was added
       updated_state = :sys.get_state(pid)
-      assert length(updated_state.history) > 0
+      assert updated_state.history != []
       assert hd(updated_state.history).s1_up == true
       assert hd(updated_state.history).s2_up == false
     end
@@ -380,7 +381,7 @@ defmodule DataDiode.NetworkGuardTest do
 
   describe "flapping detection and protection" do
     test "activates flapping protection when threshold exceeded" do
-      pid = Process.whereis(DataDiode.NetworkGuard)
+      pid = Process.whereis(NetworkGuard)
 
       # Create a history with many state changes (flapping scenario)
       now = System.system_time(:millisecond)
@@ -417,7 +418,7 @@ defmodule DataDiode.NetworkGuardTest do
     end
 
     test "does not activate flapping protection when under threshold" do
-      pid = Process.whereis(DataDiode.NetworkGuard)
+      pid = Process.whereis(NetworkGuard)
 
       # Create a history with few state changes (stable scenario)
       now = System.system_time(:millisecond)
@@ -451,7 +452,7 @@ defmodule DataDiode.NetworkGuardTest do
     end
 
     test "skips flapping detection when already in flapping state" do
-      pid = Process.whereis(DataDiode.NetworkGuard)
+      pid = Process.whereis(NetworkGuard)
 
       # Set state as already flapping
       state = :sys.get_state(pid)
@@ -468,7 +469,7 @@ defmodule DataDiode.NetworkGuardTest do
     end
 
     test "schedules recovery ready message when flapping detected" do
-      pid = Process.whereis(DataDiode.NetworkGuard)
+      pid = Process.whereis(NetworkGuard)
 
       # Create history that will trigger flapping
       now = System.system_time(:millisecond)
@@ -503,7 +504,7 @@ defmodule DataDiode.NetworkGuardTest do
 
   describe "interface state change handling" do
     test "logs when S1 interface goes down" do
-      pid = Process.whereis(DataDiode.NetworkGuard)
+      pid = Process.whereis(NetworkGuard)
 
       # Set initial state as UP
       state = :sys.get_state(pid)
@@ -530,7 +531,7 @@ defmodule DataDiode.NetworkGuardTest do
     end
 
     test "logs when S2 interface goes down" do
-      pid = Process.whereis(DataDiode.NetworkGuard)
+      pid = Process.whereis(NetworkGuard)
 
       # Set initial state as UP
       state = :sys.get_state(pid)
@@ -556,7 +557,7 @@ defmodule DataDiode.NetworkGuardTest do
     end
 
     test "does not attempt recovery when flapping" do
-      pid = Process.whereis(DataDiode.NetworkGuard)
+      pid = Process.whereis(NetworkGuard)
 
       # Set state as flapping with interface down
       state = :sys.get_state(pid)
@@ -589,7 +590,7 @@ defmodule DataDiode.NetworkGuardTest do
     end
 
     test "does not attempt recovery when auto-recovery disabled" do
-      pid = Process.whereis(DataDiode.NetworkGuard)
+      pid = Process.whereis(NetworkGuard)
 
       # Disable auto-recovery
       Application.put_env(:data_diode, :auto_recovery_enabled, false)

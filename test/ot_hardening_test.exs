@@ -1,4 +1,9 @@
 defmodule DataDiode.OTHardeningTest do
+  alias DataDiode.Metrics
+  alias DataDiode.RateLimiter
+  alias DataDiode.S1.Encapsulator
+  alias DataDiode.S2.Decapsulator
+  alias DataDiode.Watchdog
   use ExUnit.Case, async: false
   import ExUnit.CaptureLog
   require Logger
@@ -39,13 +44,13 @@ defmodule DataDiode.OTHardeningTest do
     valid_packet = <<header_payload::binary, checksum::integer-unsigned-big-32>>
 
     # 2. Verify Decapsulator accepts it
-    assert {:ok, ^ip, ^port, ^payload} = DataDiode.S2.Decapsulator.parse_header(valid_packet)
+    assert {:ok, ^ip, ^port, ^payload} = Decapsulator.parse_header(valid_packet)
 
     # 3. Corrupt the packet
     corrupt_packet = <<header_payload::binary, checksum + 1::integer-unsigned-big-32>>
 
     assert {:error, :integrity_check_failed} =
-             DataDiode.S2.Decapsulator.parse_header(corrupt_packet)
+             Decapsulator.parse_header(corrupt_packet)
   end
 
   test "S2.Decapsulator writes files atomically", %{data_dir: data_dir} do
@@ -58,7 +63,7 @@ defmodule DataDiode.OTHardeningTest do
     packet = <<header_payload::binary, checksum::integer-unsigned-big-32>>
 
     # process_packet calls the atomic write logic
-    assert :ok = DataDiode.S2.Decapsulator.process_packet(packet)
+    assert :ok = Decapsulator.process_packet(packet)
 
     # Verifying the final result
     files = File.ls!(data_dir)
@@ -89,7 +94,7 @@ defmodule DataDiode.OTHardeningTest do
 
     assert capture_log(fn ->
              # Expecting ENOTDIR (Not a directory) or similar error
-             assert {:error, reason} = DataDiode.S2.Decapsulator.process_packet(packet)
+             assert {:error, reason} = Decapsulator.process_packet(packet)
              assert reason in [:enotdir, :enoent]
            end) =~ "S2: Secure write failed"
   end
@@ -98,7 +103,7 @@ defmodule DataDiode.OTHardeningTest do
     # Start a private instance to avoid messing with global one
     name = :rate_limit_test
     Application.put_env(:data_diode, :max_packets_per_sec, 2)
-    {:ok, pid} = DataDiode.S1.Encapsulator.start_link(name: name)
+    {:ok, pid} = Encapsulator.start_link(name: name)
 
     # Refill happens every 1s, so we have 2 tokens initially.
     # We use the internal cast to verify it doesn't crash
@@ -125,12 +130,12 @@ defmodule DataDiode.OTHardeningTest do
     # without logging one line per packet. Warnings on this path are sampled, so
     # the deterministic signal is the metric, not the log line.
     src = "10.99.0.1"
-    DataDiode.RateLimiter.reset_ip(src)
+    RateLimiter.reset_ip(src)
 
     {:ok, socket} = :gen_udp.open(0)
     :gen_udp.close(socket)
 
-    {:ok, pid} = GenServer.start_link(DataDiode.S1.Encapsulator, :ok)
+    {:ok, pid} = GenServer.start_link(Encapsulator, :ok)
     :sys.replace_state(pid, fn state -> %{state | socket: socket} end)
 
     before = udp_send_errors()
@@ -146,11 +151,11 @@ defmodule DataDiode.OTHardeningTest do
     assert Process.alive?(pid), "the encapsulator died on a send failure"
 
     GenServer.stop(pid)
-    DataDiode.RateLimiter.reset_ip(src)
+    RateLimiter.reset_ip(src)
   end
 
   defp udp_send_errors do
-    Agent.get(DataDiode.Metrics, fn state ->
+    Agent.get(Metrics, fn state ->
       Map.get(state.rejection_reasons, "udp_send", 0)
     end)
   end
@@ -160,9 +165,9 @@ defmodule DataDiode.OTHardeningTest do
     Application.put_env(:data_diode, :protocol_allow_list, [:modbus])
 
     # Reset RateLimiter state for this IP to avoid test pollution
-    DataDiode.RateLimiter.reset_ip("1.1.1.1")
+    RateLimiter.reset_ip("1.1.1.1")
 
-    {:ok, pid} = DataDiode.S1.Encapsulator.start_link(name: name)
+    {:ok, pid} = Encapsulator.start_link(name: name)
 
     # The state should show token consumption only for allowed packets if we weren't just dropping both
     # Actually, both consume tokens in my implementation (to punish bad actors/noise).
@@ -194,7 +199,7 @@ defmodule DataDiode.OTHardeningTest do
     Application.put_env(:data_diode, :watchdog_path, pulse_path)
 
     # Start isolated watchdog
-    {:ok, pid} = DataDiode.Watchdog.start_link(name: :watchdog_test_instance)
+    {:ok, pid} = Watchdog.start_link(name: :watchdog_test_instance)
 
     # Give it a few cycles
     Process.sleep(150)
@@ -211,7 +216,7 @@ defmodule DataDiode.OTHardeningTest do
     # without relying on async timing or health checks.
     assert capture_log(fn ->
              # Trying to write to a CWD (directory) as a file fails
-             DataDiode.Watchdog.pulse(File.cwd!())
+             Watchdog.pulse(File.cwd!())
            end) =~ "Failed to pulse"
 
     GenServer.stop(pid)

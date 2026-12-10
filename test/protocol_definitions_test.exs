@@ -1,6 +1,6 @@
 defmodule DataDiode.ProtocolDefinitionsTest do
-  use ExUnit.Case, async: true
   alias DataDiode.ProtocolDefinitions
+  use ExUnit.Case, async: true
 
   test "matches? :any" do
     assert ProtocolDefinitions.matches?(:any, "anything")

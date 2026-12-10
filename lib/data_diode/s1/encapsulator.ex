@@ -125,6 +125,17 @@ defmodule DataDiode.S1.Encapsulator do
     {:noreply, state}
   end
 
+  @impl true
+  def handle_cast({:set_limit, limit}, state) do
+    {:noreply,
+     %{state | limit: limit, tokens: limit, last_refill: System.monotonic_time(:millisecond)}}
+  end
+
+  @impl true
+  def handle_cast({:set_dest_port, port}, state) do
+    {:noreply, %{state | dest_port: port}}
+  end
+
   # Drops a packet: count it, and report at the sampled rate so a flood of drops
   # cannot turn into a flood of log writes.
   defp reject(state, metric, message) do
@@ -167,17 +178,6 @@ defmodule DataDiode.S1.Encapsulator do
       {:error, reason} ->
         reject(state, "udp_send", "Failed to send packet: #{inspect(reason)}")
     end
-  end
-
-  @impl true
-  def handle_cast({:set_limit, limit}, state) do
-    {:noreply,
-     %{state | limit: limit, tokens: limit, last_refill: System.monotonic_time(:millisecond)}}
-  end
-
-  @impl true
-  def handle_cast({:set_dest_port, port}, state) do
-    {:noreply, %{state | dest_port: port}}
   end
 
   @impl true

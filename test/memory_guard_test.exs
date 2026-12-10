@@ -1,11 +1,16 @@
 defmodule DataDiode.MemoryGuardTest do
+  alias DataDiode.DiskCleaner
+  alias DataDiode.HardwareFixtures
+  alias DataDiode.MemoryGuard
+  alias DataDiode.Metrics
+  alias DataDiode.MissingHardware
   use ExUnit.Case, async: false
   import ExUnit.CaptureLog
-  import DataDiode.MissingHardware
-  import DataDiode.HardwareFixtures
+  import MissingHardware
+  import HardwareFixtures
   require Logger
 
-  doctest DataDiode.MemoryGuard
+  doctest MemoryGuard
 
   # Ensure application is started for all tests
   setup do
@@ -26,7 +31,7 @@ defmodule DataDiode.MemoryGuardTest do
       Application.put_env(:data_diode, :meminfo_path, Path.join(proc_dir, "meminfo"))
 
       on_exit(fn ->
-        DataDiode.HardwareFixtures.cleanup(%{temp_dir: temp_dir})
+        HardwareFixtures.cleanup(%{temp_dir: temp_dir})
         Application.delete_env(:data_diode, :meminfo_path)
       end)
 
@@ -34,7 +39,7 @@ defmodule DataDiode.MemoryGuardTest do
     end
 
     test "reads memory usage correctly" do
-      memory = DataDiode.MemoryGuard.get_memory_usage()
+      memory = MemoryGuard.get_memory_usage()
 
       assert memory.total > 0
       assert memory.used > 0
@@ -43,7 +48,7 @@ defmodule DataDiode.MemoryGuardTest do
     end
 
     test "calculates memory percentage correctly" do
-      memory = DataDiode.MemoryGuard.get_memory_usage()
+      memory = MemoryGuard.get_memory_usage()
 
       # With 8GB total and 4GB used (before buffers/cached), actual calculation
       # accounts for buffers and cached, so percentage will be different
@@ -53,7 +58,7 @@ defmodule DataDiode.MemoryGuardTest do
     end
 
     test "gets VM memory statistics" do
-      vm_memory = DataDiode.MemoryGuard.get_vm_memory()
+      vm_memory = MemoryGuard.get_vm_memory()
 
       assert is_list(vm_memory)
       assert Keyword.has_key?(vm_memory, :total)
@@ -71,7 +76,7 @@ defmodule DataDiode.MemoryGuardTest do
       Application.put_env(:data_diode, :meminfo_path, Path.join(proc_dir, "meminfo"))
 
       on_exit(fn ->
-        DataDiode.HardwareFixtures.cleanup(%{temp_dir: temp_dir})
+        HardwareFixtures.cleanup(%{temp_dir: temp_dir})
         Application.delete_env(:data_diode, :meminfo_path)
       end)
 
@@ -79,7 +84,7 @@ defmodule DataDiode.MemoryGuardTest do
     end
 
     test "calculates high memory percentage" do
-      memory = DataDiode.MemoryGuard.get_memory_usage()
+      memory = MemoryGuard.get_memory_usage()
 
       # Should have some memory usage
       assert memory.percent > 0
@@ -88,7 +93,7 @@ defmodule DataDiode.MemoryGuardTest do
 
     test "logs high memory warning" do
       # Just verify the process is running
-      pid = Process.whereis(DataDiode.MemoryGuard)
+      pid = Process.whereis(MemoryGuard)
       assert Process.alive?(pid)
 
       # Trigger a monitoring cycle
@@ -106,7 +111,7 @@ defmodule DataDiode.MemoryGuardTest do
       Application.put_env(:data_diode, :meminfo_path, Path.join(proc_dir, "meminfo"))
 
       on_exit(fn ->
-        DataDiode.HardwareFixtures.cleanup(%{temp_dir: temp_dir})
+        HardwareFixtures.cleanup(%{temp_dir: temp_dir})
         Application.delete_env(:data_diode, :meminfo_path)
       end)
 
@@ -114,7 +119,7 @@ defmodule DataDiode.MemoryGuardTest do
     end
 
     test "calculates critical memory percentage" do
-      memory = DataDiode.MemoryGuard.get_memory_usage()
+      memory = MemoryGuard.get_memory_usage()
 
       # Should have some memory usage
       assert memory.percent > 0
@@ -123,7 +128,7 @@ defmodule DataDiode.MemoryGuardTest do
 
     test "logs critical memory alert" do
       # Just verify the process is running
-      pid = Process.whereis(DataDiode.MemoryGuard)
+      pid = Process.whereis(MemoryGuard)
       assert Process.alive?(pid)
 
       # Trigger a monitoring cycle
@@ -139,7 +144,7 @@ defmodule DataDiode.MemoryGuardTest do
       Application.put_env(:data_diode, :meminfo_path, Path.join(proc_dir, "meminfo"))
 
       on_exit(fn ->
-        DataDiode.HardwareFixtures.cleanup(%{temp_dir: temp_dir})
+        HardwareFixtures.cleanup(%{temp_dir: temp_dir})
         Application.delete_env(:data_diode, :meminfo_path)
       end)
 
@@ -147,7 +152,7 @@ defmodule DataDiode.MemoryGuardTest do
     end
 
     test "returns zero values when meminfo missing" do
-      memory = DataDiode.MemoryGuard.get_memory_usage()
+      memory = MemoryGuard.get_memory_usage()
 
       assert memory.total == 0
       assert memory.used == 0
@@ -156,19 +161,19 @@ defmodule DataDiode.MemoryGuardTest do
 
     test "continues monitoring despite missing file" do
       # Should not crash
-      pid = Process.whereis(DataDiode.MemoryGuard)
+      pid = Process.whereis(MemoryGuard)
       assert pid != nil
       assert Process.alive?(pid)
 
       # Should still track VM memory (which always works)
-      vm_memory = DataDiode.MemoryGuard.get_vm_memory()
+      vm_memory = MemoryGuard.get_vm_memory()
       assert vm_memory[:total] > 0
     end
 
     test "logs error about missing meminfo" do
       log =
         capture_log(fn ->
-          DataDiode.MemoryGuard.get_memory_usage()
+          MemoryGuard.get_memory_usage()
           Process.sleep(100)
         end)
 
@@ -178,7 +183,7 @@ defmodule DataDiode.MemoryGuardTest do
 
   describe "garbage collection" do
     test "VM memory is always available" do
-      vm_memory = DataDiode.MemoryGuard.get_vm_memory()
+      vm_memory = MemoryGuard.get_vm_memory()
 
       # VM memory should always be available even without /proc/meminfo
       assert is_list(vm_memory)
@@ -198,7 +203,7 @@ defmodule DataDiode.MemoryGuardTest do
 
     test "tracks process memory growth" do
       # Get current VM memory
-      vm_memory_before = DataDiode.MemoryGuard.get_vm_memory()
+      vm_memory_before = MemoryGuard.get_vm_memory()
 
       # Allocate some memory
       _data = for _ <- 1..1000, do: :crypto.strong_rand_bytes(1024)
@@ -206,7 +211,7 @@ defmodule DataDiode.MemoryGuardTest do
       Process.sleep(100)
 
       # VM memory should have increased
-      vm_memory_after = DataDiode.MemoryGuard.get_vm_memory()
+      vm_memory_after = MemoryGuard.get_vm_memory()
 
       assert vm_memory_after[:total] >= vm_memory_before[:total]
     end
@@ -252,7 +257,7 @@ defmodule DataDiode.MemoryGuardTest do
       Application.put_env(:data_diode, :meminfo_path, Path.join(proc_dir, "meminfo"))
 
       on_exit(fn ->
-        DataDiode.HardwareFixtures.cleanup(%{temp_dir: temp_dir})
+        HardwareFixtures.cleanup(%{temp_dir: temp_dir})
         Application.delete_env(:data_diode, :meminfo_path)
       end)
 
@@ -260,7 +265,7 @@ defmodule DataDiode.MemoryGuardTest do
     end
 
     test "performs periodic memory check" do
-      pid = Process.whereis(DataDiode.MemoryGuard)
+      pid = Process.whereis(MemoryGuard)
 
       # Trigger check by sending the message directly
       send(pid, :check_memory)
@@ -274,7 +279,7 @@ defmodule DataDiode.MemoryGuardTest do
     end
 
     test "establishes baseline over multiple checks" do
-      pid = Process.whereis(DataDiode.MemoryGuard)
+      pid = Process.whereis(MemoryGuard)
 
       # Get initial state
       _state1 = :sys.get_state(pid)
@@ -304,7 +309,7 @@ defmodule DataDiode.MemoryGuardTest do
       Application.put_env(:data_diode, :meminfo_path, Path.join(proc_dir, "meminfo"))
 
       on_exit(fn ->
-        DataDiode.HardwareFixtures.cleanup(%{temp_dir: temp_dir})
+        HardwareFixtures.cleanup(%{temp_dir: temp_dir})
         Application.delete_env(:data_diode, :meminfo_path)
       end)
 
@@ -339,7 +344,7 @@ defmodule DataDiode.MemoryGuardTest do
 
   describe "VM memory testing" do
     test "gets VM memory information" do
-      vm_memory = DataDiode.MemoryGuard.get_vm_memory()
+      vm_memory = MemoryGuard.get_vm_memory()
 
       # Should return a keyword list with memory stats
       assert is_list(vm_memory)
@@ -353,7 +358,7 @@ defmodule DataDiode.MemoryGuardTest do
     end
 
     test "VM memory total is positive" do
-      vm_memory = DataDiode.MemoryGuard.get_vm_memory()
+      vm_memory = MemoryGuard.get_vm_memory()
 
       # Total memory should always be > 0
       total = Keyword.get(vm_memory, :total)
@@ -368,11 +373,11 @@ defmodule DataDiode.MemoryGuardTest do
       Application.put_env(:data_diode, :meminfo_path, Path.join(proc_dir, "meminfo"))
 
       on_exit(fn ->
-        DataDiode.HardwareFixtures.cleanup(%{temp_dir: temp_dir})
+        HardwareFixtures.cleanup(%{temp_dir: temp_dir})
         Application.delete_env(:data_diode, :meminfo_path)
       end)
 
-      pid = Process.whereis(DataDiode.MemoryGuard)
+      pid = Process.whereis(MemoryGuard)
 
       # Get initial state
       state1 = :sys.get_state(pid)
@@ -396,11 +401,11 @@ defmodule DataDiode.MemoryGuardTest do
       Application.put_env(:data_diode, :meminfo_path, Path.join(proc_dir, "meminfo"))
 
       on_exit(fn ->
-        DataDiode.HardwareFixtures.cleanup(%{temp_dir: temp_dir})
+        HardwareFixtures.cleanup(%{temp_dir: temp_dir})
         Application.delete_env(:data_diode, :meminfo_path)
       end)
 
-      pid = Process.whereis(DataDiode.MemoryGuard)
+      pid = Process.whereis(MemoryGuard)
 
       # Trigger check which should trigger GC at 80%+
       send(pid, :check_memory)
@@ -433,11 +438,11 @@ defmodule DataDiode.MemoryGuardTest do
       Application.put_env(:data_diode, :meminfo_path, Path.join(proc_dir, "meminfo"))
 
       on_exit(fn ->
-        DataDiode.HardwareFixtures.cleanup(%{temp_dir: temp_dir})
+        HardwareFixtures.cleanup(%{temp_dir: temp_dir})
         Application.delete_env(:data_diode, :meminfo_path)
       end)
 
-      pid = Process.whereis(DataDiode.MemoryGuard)
+      pid = Process.whereis(MemoryGuard)
 
       # Trigger check which should trigger recovery at 90%+
       send(pid, :check_memory)
@@ -449,7 +454,7 @@ defmodule DataDiode.MemoryGuardTest do
 
     test "logs memory analysis during recovery" do
       # This test verifies the logging functions work
-      vm_memory = DataDiode.MemoryGuard.get_vm_memory()
+      vm_memory = MemoryGuard.get_vm_memory()
 
       assert is_list(vm_memory)
       assert Keyword.has_key?(vm_memory, :total)
@@ -460,7 +465,7 @@ defmodule DataDiode.MemoryGuardTest do
     test "restarts non-critical processes" do
       # This test verifies that Metrics can be restarted
       # We'll just check the process is running
-      metrics_pid = Process.whereis(DataDiode.Metrics)
+      metrics_pid = Process.whereis(Metrics)
       assert metrics_pid != nil
       assert Process.alive?(metrics_pid)
     end
@@ -527,13 +532,13 @@ defmodule DataDiode.MemoryGuardTest do
       assert meminfo_content =~ ~r/MemAvailable:/
 
       # Memory usage should be calculated correctly
-      memory = DataDiode.MemoryGuard.get_memory_usage()
+      memory = MemoryGuard.get_memory_usage()
 
       assert memory.total > 0
       assert memory.available > 0
       assert memory.percent > 0
 
-      DataDiode.HardwareFixtures.cleanup(%{temp_dir: temp_dir})
+      HardwareFixtures.cleanup(%{temp_dir: temp_dir})
       Application.delete_env(:data_diode, :meminfo_path)
     end
 
@@ -546,7 +551,7 @@ defmodule DataDiode.MemoryGuardTest do
       end)
 
       # Should return zeros instead of crashing
-      memory = DataDiode.MemoryGuard.get_memory_usage()
+      memory = MemoryGuard.get_memory_usage()
 
       assert memory.total == 0
       assert memory.used == 0
@@ -562,11 +567,11 @@ defmodule DataDiode.MemoryGuardTest do
       Application.put_env(:data_diode, :meminfo_path, Path.join(proc_dir, "meminfo"))
 
       on_exit(fn ->
-        DataDiode.HardwareFixtures.cleanup(%{temp_dir: temp_dir})
+        HardwareFixtures.cleanup(%{temp_dir: temp_dir})
         Application.delete_env(:data_diode, :meminfo_path)
       end)
 
-      pid = Process.whereis(DataDiode.MemoryGuard)
+      pid = Process.whereis(MemoryGuard)
 
       # Establish baseline
       Enum.each(1..5, fn _ ->
@@ -590,11 +595,11 @@ defmodule DataDiode.MemoryGuardTest do
       Application.put_env(:data_diode, :meminfo_path, Path.join(proc_dir, "meminfo"))
 
       on_exit(fn ->
-        DataDiode.HardwareFixtures.cleanup(%{temp_dir: temp_dir})
+        HardwareFixtures.cleanup(%{temp_dir: temp_dir})
         Application.delete_env(:data_diode, :meminfo_path)
       end)
 
-      pid = Process.whereis(DataDiode.MemoryGuard)
+      pid = Process.whereis(MemoryGuard)
 
       # Trigger multiple checks
       Enum.each(1..5, fn _ ->
@@ -615,11 +620,11 @@ defmodule DataDiode.MemoryGuardTest do
       Application.put_env(:data_diode, :meminfo_path, Path.join(proc_dir, "meminfo"))
 
       on_exit(fn ->
-        DataDiode.HardwareFixtures.cleanup(%{temp_dir: temp_dir})
+        HardwareFixtures.cleanup(%{temp_dir: temp_dir})
         Application.delete_env(:data_diode, :meminfo_path)
       end)
 
-      pid = Process.whereis(DataDiode.MemoryGuard)
+      pid = Process.whereis(MemoryGuard)
 
       # Trigger a check
       send(pid, :check_memory)
@@ -659,11 +664,11 @@ defmodule DataDiode.MemoryGuardTest do
       Application.put_env(:data_diode, :meminfo_path, meminfo_path)
 
       on_exit(fn ->
-        DataDiode.HardwareFixtures.cleanup(%{temp_dir: temp_dir})
+        HardwareFixtures.cleanup(%{temp_dir: temp_dir})
         Application.delete_env(:data_diode, :meminfo_path)
       end)
 
-      pid = Process.whereis(DataDiode.MemoryGuard)
+      pid = Process.whereis(MemoryGuard)
 
       # Reset MemoryGuard state to clean baseline from previous tests
       :sys.replace_state(pid, fn _ ->
@@ -734,11 +739,11 @@ defmodule DataDiode.MemoryGuardTest do
       Application.put_env(:data_diode, :meminfo_path, meminfo_path)
 
       on_exit(fn ->
-        DataDiode.HardwareFixtures.cleanup(%{temp_dir: temp_dir})
+        HardwareFixtures.cleanup(%{temp_dir: temp_dir})
         Application.delete_env(:data_diode, :meminfo_path)
       end)
 
-      pid = Process.whereis(DataDiode.MemoryGuard)
+      pid = Process.whereis(MemoryGuard)
 
       # Establish baseline
       Enum.each(1..5, fn _ ->
@@ -825,11 +830,11 @@ defmodule DataDiode.MemoryGuardTest do
       Application.put_env(:data_diode, :meminfo_path, meminfo_path)
 
       on_exit(fn ->
-        DataDiode.HardwareFixtures.cleanup(%{temp_dir: temp_dir})
+        HardwareFixtures.cleanup(%{temp_dir: temp_dir})
         Application.delete_env(:data_diode, :meminfo_path)
       end)
 
-      pid = Process.whereis(DataDiode.MemoryGuard)
+      pid = Process.whereis(MemoryGuard)
 
       # Trigger check which should trigger recovery at 96%
       send(pid, :check_memory)
@@ -839,7 +844,7 @@ defmodule DataDiode.MemoryGuardTest do
       assert Process.alive?(pid)
 
       # Verify the memory was actually read
-      memory = DataDiode.MemoryGuard.get_memory_usage()
+      memory = MemoryGuard.get_memory_usage()
       assert memory.percent >= 95.0
     end
   end
@@ -850,11 +855,11 @@ defmodule DataDiode.MemoryGuardTest do
       Application.put_env(:data_diode, :meminfo_path, Path.join(proc_dir, "meminfo"))
 
       on_exit(fn ->
-        DataDiode.HardwareFixtures.cleanup(%{temp_dir: temp_dir})
+        HardwareFixtures.cleanup(%{temp_dir: temp_dir})
         Application.delete_env(:data_diode, :meminfo_path)
       end)
 
-      pid = Process.whereis(DataDiode.MemoryGuard)
+      pid = Process.whereis(MemoryGuard)
 
       # Establish baseline (5 checks)
       Enum.each(1..5, fn _ ->
@@ -895,12 +900,12 @@ defmodule DataDiode.MemoryGuardTest do
       Application.put_env(:data_diode, :meminfo_path, meminfo_path)
 
       on_exit(fn ->
-        DataDiode.HardwareFixtures.cleanup(%{temp_dir: temp_dir})
+        HardwareFixtures.cleanup(%{temp_dir: temp_dir})
         Application.delete_env(:data_diode, :meminfo_path)
       end)
 
       # Should parse correctly using MemFree
-      memory = DataDiode.MemoryGuard.get_memory_usage()
+      memory = MemoryGuard.get_memory_usage()
 
       assert memory.total > 0
       # Available = MemFree + Buffers + Cached = 4000000 kB + 0 + 0 = 4000000 kB
@@ -921,12 +926,12 @@ defmodule DataDiode.MemoryGuardTest do
       Application.put_env(:data_diode, :meminfo_path, meminfo_path)
 
       on_exit(fn ->
-        DataDiode.HardwareFixtures.cleanup(%{temp_dir: temp_dir})
+        HardwareFixtures.cleanup(%{temp_dir: temp_dir})
         Application.delete_env(:data_diode, :meminfo_path)
       end)
 
       # Should still parse the valid lines
-      memory = DataDiode.MemoryGuard.get_memory_usage()
+      memory = MemoryGuard.get_memory_usage()
 
       assert memory.total > 0
       assert memory.used > 0
@@ -940,14 +945,14 @@ defmodule DataDiode.MemoryGuardTest do
       Application.put_env(:data_diode, :meminfo_path, Path.join(proc_dir, "meminfo"))
 
       on_exit(fn ->
-        DataDiode.HardwareFixtures.cleanup(%{temp_dir: temp_dir})
+        HardwareFixtures.cleanup(%{temp_dir: temp_dir})
         Application.delete_env(:data_diode, :meminfo_path)
       end)
 
       # Ensure DiskCleaner is running
-      disk_cleaner_pid = Process.whereis(DataDiode.DiskCleaner)
+      disk_cleaner_pid = Process.whereis(DiskCleaner)
 
-      pid = Process.whereis(DataDiode.MemoryGuard)
+      pid = Process.whereis(MemoryGuard)
 
       # Trigger recovery
       capture_log(fn ->

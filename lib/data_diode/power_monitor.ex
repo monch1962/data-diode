@@ -15,6 +15,8 @@ defmodule DataDiode.PowerMonitor do
   use GenServer
   require Logger
 
+  alias DataDiode.S2.Decapsulator
+
   @type ups_status ::
           %{
             battery_level: non_neg_integer() | :unknown,
@@ -319,18 +321,18 @@ defmodule DataDiode.PowerMonitor do
 
     # Flush all buffers
     Logger.info("PowerMonitor: Flushing Decapsulator buffers")
-    DataDiode.S2.Decapsulator.flush_buffers()
+    Decapsulator.flush_buffers()
 
     # Sync filesystem
-    System.cmd("sync", [])
+    DataDiode.SystemControl.run_command("sync", [])
 
     # Give processes time to cleanup
     spawn(fn ->
       # Increased from 2 seconds to 10 seconds for better flush
       Process.sleep(10_000)
 
-      # Halt system (power off)
-      System.cmd("shutdown", ["-h", "now"])
+      # Power off (resolves to shutdown/poweroff/halt on this host)
+      DataDiode.SystemControl.run(:power_off)
     end)
   end
 

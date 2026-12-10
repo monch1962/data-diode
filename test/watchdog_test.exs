@@ -1,7 +1,7 @@
 defmodule DataDiode.WatchdogTest do
+  alias DataDiode.Watchdog
   use ExUnit.Case, async: false
   import ExUnit.CaptureLog
-  alias DataDiode.Watchdog
 
   # Ensure application is started for all tests
   setup do
@@ -150,7 +150,7 @@ defmodule DataDiode.WatchdogTest do
 
       # We can test that the function doesn't crash
       # and returns a boolean (which will be false in this context)
-      assert is_boolean(Code.ensure_loaded?(DataDiode.Watchdog))
+      assert is_boolean(Code.ensure_loaded?(Watchdog))
     end
   end
 

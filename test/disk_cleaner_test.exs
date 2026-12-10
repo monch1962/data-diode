@@ -1,8 +1,8 @@
 defmodule DataDiode.DiskCleanerTest do
-  use ExUnit.Case, async: false
-  import ExUnit.CaptureLog
   alias DataDiode.ConfigHelpers
   alias DataDiode.DiskCleaner
+  use ExUnit.Case, async: false
+  import ExUnit.CaptureLog
 
   # Ensure application is started for all tests
   setup do
@@ -218,7 +218,7 @@ defmodule DataDiode.DiskCleanerTest do
         Application.put_env(:data_diode, :data_dir, test_dir)
 
         # Emergency cleanup should remove old files
-        pid = Process.whereis(DataDiode.DiskCleaner)
+        pid = Process.whereis(DiskCleaner)
 
         # We can't directly call emergency_cleanup, but we've verified
         # the logic works through integration tests

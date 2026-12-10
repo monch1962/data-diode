@@ -36,7 +36,7 @@ defmodule DataDiode.Metrics do
           packet_size_max: non_neg_integer(),
           packet_size_avg: float(),
           protocol_counts: %{atom() => non_neg_integer()},
-          top_source_ips: [{String.t(), non_neg_integer()}],
+          top_source_ips: [%{ip: String.t(), packets: non_neg_integer()}],
           rejection_reasons: %{String.t() => non_neg_integer()},
           last_packet_age_seconds: non_neg_integer() | nil
         }
@@ -144,10 +144,14 @@ defmodule DataDiode.Metrics do
 
       {min_size, max_size, avg_size} = calculate_packet_stats(state.packet_sizes)
 
+      # Servable as JSON: Enum.take/2 over a map yields {ip, count} tuples, and
+      # Jason refuses tuples, so the endpoint 500ed as soon as any source had
+      # been recorded.
       top_sources =
         state.source_ips
         |> Enum.sort_by(fn {_ip, count} -> count end, :desc)
         |> Enum.take(10)
+        |> Enum.map(fn {ip, count} -> %{ip: ip, packets: count} end)
 
       last_packet_age =
         if state.last_packet_time do

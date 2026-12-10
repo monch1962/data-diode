@@ -1,7 +1,7 @@
 defmodule DataDiode.SystemMonitorTest do
+  alias DataDiode.SystemMonitor
   use ExUnit.Case, async: false
   import ExUnit.CaptureLog
-  alias DataDiode.SystemMonitor
 
   test "get_cpu_temp handles file read failure" do
     temp = SystemMonitor.get_cpu_temp()

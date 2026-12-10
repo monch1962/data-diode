@@ -1,7 +1,6 @@
 defmodule DataDiode.RateLimiterTest do
-  use ExUnit.Case, async: false
-
   alias DataDiode.RateLimiter
+  use ExUnit.Case, async: false
 
   setup do
     # The RateLimiter is started by the application with default config

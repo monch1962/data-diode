@@ -1,6 +1,6 @@
 defmodule DataDiode.S2.HeartbeatMonitorTest do
-  use ExUnit.Case, async: false
   alias DataDiode.S2.HeartbeatMonitor
+  use ExUnit.Case, async: false
 
   # Ensure application is started for all tests
   setup do

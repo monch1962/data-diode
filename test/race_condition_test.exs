@@ -1,10 +1,11 @@
 defmodule DataDiode.RaceConditionTest do
+  alias DataDiode.DiskCleaner
+  alias DataDiode.S2.Decapsulator
+  alias DataDiode.S2.Listener
+  alias DataDiode.S2.TaskSupervisor
   use ExUnit.Case, async: false
   import ExUnit.CaptureLog
   require Logger
-
-  alias DataDiode.Metrics
-  alias DataDiode.S2.Listener
 
   setup do
     Application.put_env(:data_diode, :s2_port, 0)
@@ -27,7 +28,7 @@ defmodule DataDiode.RaceConditionTest do
     # 2. Fill up the Task Supervisor
     tasks =
       Enum.map(1..200, fn _ ->
-        Task.Supervisor.async_nolink(DataDiode.S2.TaskSupervisor, fn ->
+        Task.Supervisor.async_nolink(TaskSupervisor, fn ->
           Process.sleep(1000)
         end)
       end)
@@ -62,7 +63,7 @@ defmodule DataDiode.RaceConditionTest do
       Enum.map(1..50, fn _ ->
         Task.async(fn ->
           Enum.each(1..20, fn i ->
-            DataDiode.S2.Decapsulator.process_packet(<<127, 0, 0, 1, 80, 0, 0, 0, 4, "data#{i}">>)
+            Decapsulator.process_packet(<<127, 0, 0, 1, 80, 0, 0, 0, 4, "data#{i}">>)
           end)
         end)
       end)
@@ -71,7 +72,7 @@ defmodule DataDiode.RaceConditionTest do
     cleaner_task =
       Task.async(fn ->
         Enum.each(1..10, fn _ ->
-          DataDiode.DiskCleaner.handle_info(:cleanup, %{})
+          DiskCleaner.handle_info(:cleanup, %{})
           Process.sleep(10)
         end)
       end)

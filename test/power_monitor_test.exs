@@ -1,11 +1,14 @@
 defmodule DataDiode.PowerMonitorTest do
+  alias DataDiode.HardwareFixtures
+  alias DataDiode.MissingHardware
+  alias DataDiode.PowerMonitor
   use ExUnit.Case, async: false
   import ExUnit.CaptureLog
-  import DataDiode.MissingHardware
-  import DataDiode.HardwareFixtures
+  import MissingHardware
+  import HardwareFixtures
   require Logger
 
-  doctest DataDiode.PowerMonitor
+  doctest PowerMonitor
 
   # Ensure application is started for all tests
   setup do
@@ -21,7 +24,7 @@ defmodule DataDiode.PowerMonitorTest do
       Application.put_env(:data_diode, :power_supply_path, Path.dirname(power_dir))
 
       on_exit(fn ->
-        DataDiode.HardwareFixtures.cleanup(%{temp_dir: temp_dir})
+        HardwareFixtures.cleanup(%{temp_dir: temp_dir})
         Application.delete_env(:data_diode, :power_supply_path)
       end)
 
@@ -29,12 +32,12 @@ defmodule DataDiode.PowerMonitorTest do
     end
 
     test "starts successfully" do
-      pid = Process.whereis(DataDiode.PowerMonitor)
+      pid = Process.whereis(PowerMonitor)
       assert Process.alive?(pid)
     end
 
     test "monitors UPS status" do
-      pid = Process.whereis(DataDiode.PowerMonitor)
+      pid = Process.whereis(PowerMonitor)
       # Should not crash
       assert Process.alive?(pid)
     end
@@ -48,7 +51,7 @@ defmodule DataDiode.PowerMonitorTest do
       Application.put_env(:data_diode, :power_supply_path, Path.dirname(power_dir))
 
       on_exit(fn ->
-        DataDiode.HardwareFixtures.cleanup(%{temp_dir: temp_dir})
+        HardwareFixtures.cleanup(%{temp_dir: temp_dir})
         Application.delete_env(:data_diode, :power_supply_path)
       end)
 
@@ -59,7 +62,7 @@ defmodule DataDiode.PowerMonitorTest do
       # The PowerMonitor should detect low battery from the fixture
       # We can't easily test the actual detection without inspecting internal state,
       # but we can verify the process continues to run
-      pid = Process.whereis(DataDiode.PowerMonitor)
+      pid = Process.whereis(PowerMonitor)
       assert Process.alive?(pid)
 
       # Trigger a monitoring cycle
@@ -76,7 +79,7 @@ defmodule DataDiode.PowerMonitorTest do
       Application.put_env(:data_diode, :power_supply_path, Path.dirname(power_dir))
 
       on_exit(fn ->
-        DataDiode.HardwareFixtures.cleanup(%{temp_dir: temp_dir})
+        HardwareFixtures.cleanup(%{temp_dir: temp_dir})
         Application.delete_env(:data_diode, :power_supply_path)
       end)
 
@@ -87,7 +90,7 @@ defmodule DataDiode.PowerMonitorTest do
       # The PowerMonitor is supervised by the app and can be mid-restart when a
       # previous test's fixture changed the power-supply path; Process.whereis/1
       # then returns nil and this test fails purely on run order.
-      pid = wait_for_process(DataDiode.PowerMonitor, 2_000)
+      pid = wait_for_process(PowerMonitor, 2_000)
       assert is_pid(pid), "PowerMonitor never came up"
 
       # Trigger a monitoring cycle
@@ -104,7 +107,7 @@ defmodule DataDiode.PowerMonitorTest do
       Application.put_env(:data_diode, :nut_available, false)
 
       on_exit(fn ->
-        DataDiode.HardwareFixtures.cleanup(%{temp_dir: temp_dir})
+        HardwareFixtures.cleanup(%{temp_dir: temp_dir})
         Application.delete_env(:data_diode, :power_supply_path)
         Application.delete_env(:data_diode, :nut_available)
       end)
@@ -113,12 +116,12 @@ defmodule DataDiode.PowerMonitorTest do
     end
 
     test "starts successfully without UPS" do
-      pid = Process.whereis(DataDiode.PowerMonitor)
+      pid = Process.whereis(PowerMonitor)
       assert Process.alive?(pid)
     end
 
     test "continues monitoring without crashing" do
-      pid = Process.whereis(DataDiode.PowerMonitor)
+      pid = Process.whereis(PowerMonitor)
       Process.sleep(200)
       assert Process.alive?(pid)
     end
@@ -131,7 +134,7 @@ defmodule DataDiode.PowerMonitorTest do
 
       # Log might or might not contain UPS info depending on implementation
       # The important thing is the process doesn't crash
-      pid = Process.whereis(DataDiode.PowerMonitor)
+      pid = Process.whereis(PowerMonitor)
       assert Process.alive?(pid)
     end
   end
@@ -143,7 +146,7 @@ defmodule DataDiode.PowerMonitorTest do
       Application.put_env(:data_diode, :power_supply_path, Path.dirname(power_dir))
 
       on_exit(fn ->
-        DataDiode.HardwareFixtures.cleanup(%{temp_dir: temp_dir})
+        HardwareFixtures.cleanup(%{temp_dir: temp_dir})
         Application.delete_env(:data_diode, :power_supply_path)
       end)
 
@@ -151,13 +154,13 @@ defmodule DataDiode.PowerMonitorTest do
     end
 
     test "monitors AC power status" do
-      pid = Process.whereis(DataDiode.PowerMonitor)
+      pid = Process.whereis(PowerMonitor)
       assert Process.alive?(pid)
     end
 
     test "does not trigger low power warnings on AC" do
       # On AC power, there should be no low battery warnings
-      pid = Process.whereis(DataDiode.PowerMonitor)
+      pid = Process.whereis(PowerMonitor)
       assert Process.alive?(pid)
 
       # Monitor for a while
@@ -219,7 +222,7 @@ defmodule DataDiode.PowerMonitorTest do
       Application.put_env(:data_diode, :power_supply_path, Path.dirname(power_dir))
 
       on_exit(fn ->
-        DataDiode.HardwareFixtures.cleanup(%{temp_dir: temp_dir})
+        HardwareFixtures.cleanup(%{temp_dir: temp_dir})
         Application.delete_env(:data_diode, :power_supply_path)
       end)
 
@@ -227,19 +230,19 @@ defmodule DataDiode.PowerMonitorTest do
     end
 
     test "performs periodic UPS checks" do
-      pid = Process.whereis(DataDiode.PowerMonitor)
+      pid = Process.whereis(PowerMonitor)
 
       # Trigger UPS check
       send(pid, :check_ups)
 
       # Process may restart if UPS check fails, but should come back
       Process.sleep(200)
-      new_pid = Process.whereis(DataDiode.PowerMonitor)
+      new_pid = Process.whereis(PowerMonitor)
       assert new_pid != nil
     end
 
     test "maintains state across checks" do
-      pid = Process.whereis(DataDiode.PowerMonitor)
+      pid = Process.whereis(PowerMonitor)
 
       # Get initial state
       state1 = :sys.get_state(pid)
@@ -252,7 +255,7 @@ defmodule DataDiode.PowerMonitorTest do
       Process.sleep(200)
 
       # Process may restart, so get new pid
-      new_pid = Process.whereis(DataDiode.PowerMonitor)
+      new_pid = Process.whereis(PowerMonitor)
 
       # State should still be valid
       state2 = :sys.get_state(new_pid)
@@ -267,7 +270,7 @@ defmodule DataDiode.PowerMonitorTest do
       # The function returns a map with battery info
       # We can't easily test the actual UPS without hardware
       # but we can verify the function exists
-      assert function_exported?(DataDiode.PowerMonitor, :check_ups_status, 0)
+      assert function_exported?(PowerMonitor, :check_ups_status, 0)
     end
 
     test "handles missing UPS gracefully" do
@@ -277,13 +280,13 @@ defmodule DataDiode.PowerMonitorTest do
       Application.put_env(:data_diode, :nut_available, false)
 
       on_exit(fn ->
-        DataDiode.HardwareFixtures.cleanup(%{temp_dir: temp_dir})
+        HardwareFixtures.cleanup(%{temp_dir: temp_dir})
         Application.delete_env(:data_diode, :power_supply_path)
         Application.delete_env(:data_diode, :nut_available)
       end)
 
       # Should not crash when checking UPS status with no UPS
-      status = DataDiode.PowerMonitor.check_ups_status()
+      status = PowerMonitor.check_ups_status()
 
       # Status should be either a map or :unknown
       assert status == :unknown or is_map(status)
@@ -397,7 +400,7 @@ defmodule DataDiode.PowerMonitorTest do
       Application.put_env(:data_diode, :power_supply_path, Path.dirname(power_dir))
 
       on_exit(fn ->
-        DataDiode.HardwareFixtures.cleanup(%{temp_dir: temp_dir})
+        HardwareFixtures.cleanup(%{temp_dir: temp_dir})
         Application.delete_env(:data_diode, :power_supply_path)
       end)
 
@@ -405,7 +408,7 @@ defmodule DataDiode.PowerMonitorTest do
     end
 
     test "detects power failure transition" do
-      pid = Process.whereis(DataDiode.PowerMonitor)
+      pid = Process.whereis(PowerMonitor)
 
       # Set initial state to on_line
       state = :sys.get_state(pid)
@@ -427,7 +430,7 @@ defmodule DataDiode.PowerMonitorTest do
     end
 
     test "detects power restoration transition" do
-      pid = Process.whereis(DataDiode.PowerMonitor)
+      pid = Process.whereis(PowerMonitor)
 
       # Set initial state to on_battery
       state = :sys.get_state(pid)
@@ -458,12 +461,12 @@ defmodule DataDiode.PowerMonitorTest do
       Application.put_env(:data_diode, :disk_cleaner_interval, 3_600_000)
 
       on_exit(fn ->
-        DataDiode.HardwareFixtures.cleanup(%{temp_dir: temp_dir})
+        HardwareFixtures.cleanup(%{temp_dir: temp_dir})
         Application.delete_env(:data_diode, :power_supply_path)
         Application.delete_env(:data_diode, :disk_cleaner_interval)
       end)
 
-      pid = Process.whereis(DataDiode.PowerMonitor)
+      pid = Process.whereis(PowerMonitor)
 
       log =
         capture_log(fn ->
@@ -482,12 +485,12 @@ defmodule DataDiode.PowerMonitorTest do
       Application.put_env(:data_diode, :disk_cleaner_interval, 10_800_000)
 
       on_exit(fn ->
-        DataDiode.HardwareFixtures.cleanup(%{temp_dir: temp_dir})
+        HardwareFixtures.cleanup(%{temp_dir: temp_dir})
         Application.delete_env(:data_diode, :power_supply_path)
         Application.delete_env(:data_diode, :disk_cleaner_interval)
       end)
 
-      pid = Process.whereis(DataDiode.PowerMonitor)
+      pid = Process.whereis(PowerMonitor)
 
       # Set initial state to on_battery (low power mode active)
       state = :sys.get_state(pid)
@@ -513,11 +516,11 @@ defmodule DataDiode.PowerMonitorTest do
       Application.put_env(:data_diode, :power_supply_path, Path.dirname(power_dir))
 
       on_exit(fn ->
-        DataDiode.HardwareFixtures.cleanup(%{temp_dir: temp_dir})
+        HardwareFixtures.cleanup(%{temp_dir: temp_dir})
         Application.delete_env(:data_diode, :power_supply_path)
       end)
 
-      pid = Process.whereis(DataDiode.PowerMonitor)
+      pid = Process.whereis(PowerMonitor)
 
       log =
         capture_log(fn ->
@@ -535,11 +538,11 @@ defmodule DataDiode.PowerMonitorTest do
       Application.put_env(:data_diode, :power_supply_path, Path.dirname(power_dir))
 
       on_exit(fn ->
-        DataDiode.HardwareFixtures.cleanup(%{temp_dir: temp_dir})
+        HardwareFixtures.cleanup(%{temp_dir: temp_dir})
         Application.delete_env(:data_diode, :power_supply_path)
       end)
 
-      pid = Process.whereis(DataDiode.PowerMonitor)
+      pid = Process.whereis(PowerMonitor)
 
       log =
         capture_log(fn ->
@@ -560,7 +563,7 @@ defmodule DataDiode.PowerMonitorTest do
         Application.delete_env(:data_diode, :ups_monitoring)
       end)
 
-      status = DataDiode.PowerMonitor.check_ups_status()
+      status = PowerMonitor.check_ups_status()
 
       assert is_map(status)
       assert status.battery_level == 100
@@ -577,11 +580,11 @@ defmodule DataDiode.PowerMonitorTest do
       Application.put_env(:data_diode, :power_supply_path, Path.dirname(power_dir))
 
       on_exit(fn ->
-        DataDiode.HardwareFixtures.cleanup(%{temp_dir: temp_dir})
+        HardwareFixtures.cleanup(%{temp_dir: temp_dir})
         Application.delete_env(:data_diode, :power_supply_path)
       end)
 
-      status = DataDiode.PowerMonitor.check_ups_status()
+      status = PowerMonitor.check_ups_status()
 
       assert is_map(status)
       assert status.battery_level == level
@@ -595,11 +598,11 @@ defmodule DataDiode.PowerMonitorTest do
       Application.put_env(:data_diode, :power_supply_path, Path.dirname(power_dir))
 
       on_exit(fn ->
-        DataDiode.HardwareFixtures.cleanup(%{temp_dir: temp_dir})
+        HardwareFixtures.cleanup(%{temp_dir: temp_dir})
         Application.delete_env(:data_diode, :power_supply_path)
       end)
 
-      status = DataDiode.PowerMonitor.check_ups_status()
+      status = PowerMonitor.check_ups_status()
 
       assert is_map(status)
       assert status.on_battery == false
@@ -612,7 +615,7 @@ defmodule DataDiode.PowerMonitorTest do
         Application.delete_env(:data_diode, :power_supply_path)
       end)
 
-      status = DataDiode.PowerMonitor.check_ups_status()
+      status = PowerMonitor.check_ups_status()
 
       assert status == :unknown
     end
@@ -626,11 +629,11 @@ defmodule DataDiode.PowerMonitorTest do
       Application.put_env(:data_diode, :power_supply_path, Path.dirname(power_dir))
 
       on_exit(fn ->
-        DataDiode.HardwareFixtures.cleanup(%{temp_dir: temp_dir})
+        HardwareFixtures.cleanup(%{temp_dir: temp_dir})
         Application.delete_env(:data_diode, :power_supply_path)
       end)
 
-      pid = Process.whereis(DataDiode.PowerMonitor)
+      pid = Process.whereis(PowerMonitor)
 
       # Get initial state
       _state1 = :sys.get_state(pid)
@@ -640,7 +643,7 @@ defmodule DataDiode.PowerMonitorTest do
       Process.sleep(200)
 
       # Get new state (process may have restarted)
-      new_pid = Process.whereis(DataDiode.PowerMonitor)
+      new_pid = Process.whereis(PowerMonitor)
       state2 = :sys.get_state(new_pid)
 
       # State should have battery_level key
@@ -655,17 +658,17 @@ defmodule DataDiode.PowerMonitorTest do
       Application.put_env(:data_diode, :power_supply_path, Path.dirname(power_dir))
 
       on_exit(fn ->
-        DataDiode.HardwareFixtures.cleanup(%{temp_dir: temp_dir})
+        HardwareFixtures.cleanup(%{temp_dir: temp_dir})
         Application.delete_env(:data_diode, :power_supply_path)
       end)
 
-      pid = Process.whereis(DataDiode.PowerMonitor)
+      pid = Process.whereis(PowerMonitor)
 
       # Trigger check
       send(pid, :check_ups)
       Process.sleep(200)
 
-      new_pid = Process.whereis(DataDiode.PowerMonitor)
+      new_pid = Process.whereis(PowerMonitor)
       state = :sys.get_state(new_pid)
 
       # Should have power status set

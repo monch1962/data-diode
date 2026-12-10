@@ -9,6 +9,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+#### Credible control actions and a green quality gate
+
+- **Control actions were a no-op on the shipped image.** The release stage has no
+  `shutdown` binary (alpine's busybox ships `reboot`/`poweroff`/`halt` but not
+  `shutdown`), so `/api/restart` and `/api/shutdown` either reported success
+  while doing nothing or, after the first fix, always answered `503`. Both the
+  health API, the power monitor and the environmental monitor now go through
+  `DataDiode.SystemControl`, which resolves the first command that actually
+  exists on the host (`shutdown -r/-h +1`, else `reboot`/`poweroff`/`halt`),
+  refuses unknown actions instead of defaulting to a power command, and runs
+  everything through a non-raising `run_command/2` shared with the health
+  probes. Verified live: `/api/restart` dispatches `reboot`, `/api/shutdown`
+  dispatches `poweroff` on the built image.
+
 #### Red-team round 1 — health/control API and S1 ingress (R1–R10)
 
 An adversarial review of the two surfaces an attacker can actually reach: the
@@ -56,6 +70,49 @@ in `test/attack_round1_test.exs`.
   is clean.
 - The fixed cowlib requires **Erlang/OTP 27**, so the toolchain moves to
   Elixir 1.18 / OTP 27 (`mix.exs`, `Dockerfile`, CI and README updated together).
+
+#### Code quality
+
+- `mix credo --strict` passes (CI gate). The 51 alias-usage findings were fixed
+  by aliasing `DataDiode.*` modules in tests rather than silencing the check;
+  `try`-in-`rescue` written implicitly, nested `case` blocks extracted
+  (`S1.Listener.hand_off/1`, `HealthAPI.file_mtime/1`), `handle_cast`/`handle_info`
+  clauses regrouped, and `length(x) > 0` replaced with `x != []`.
+
+#### Monitoring
+
+- **`GET /api/metrics` returned 500 as soon as one packet had been received.**
+  `top_source_ips` was built with `Enum.take/2` over a map, which yields
+  `{ip, count}` tuples, and `Jason` refuses tuples — so the endpoint was
+  guaranteed to fail exactly when there was traffic to report, i.e. during the
+  attack it exists to observe. Entries are now `%{"ip" => ..., "packets" => ...}`
+  maps, with `test/metrics_encoding_test.exs` asserting the whole payload
+  survives a JSON round-trip.
+
+#### Test determinism
+
+- `SecurityAttackTest` "MITRE T1071" asserted on the global `error_count`, which
+  any other component may legitimately increment (S2 ingest counts unreasoned
+  errors when it cannot spawn a handler task), so it failed on seed 12345 while
+  the security property held. It now asserts the attributable
+  `rejection_reasons["protocol_not_allowed"]`, waits on conditions instead of a
+  fixed `Process.sleep/1`, and drains the global encapsulator's mailbox before
+  resetting counters.
+
+#### Static analysis
+
+- `priv/plts/dialyzer.plt` and its `.hash` were committed: 5.2 MB, built on the
+  author's Mac. A PLT embeds absolute paths to the `.beam` files it was built
+  from, so `mix dialyzer` died with `File not found:
+  /Users/davidm/Projects/elixir-spike/...` on every other machine — and CI was
+  calling `mix dialyzer --plt` with `continue-on-error`, which builds a PLT and
+  never analyses anything. Both artefacts are removed, `priv/plts/` is ignored,
+  CI caches `priv/plts` and runs `mix dialyzer`.
+- The analysis this makes possible reports 78 pre-existing warnings across 8
+  modules (26 `unmatched_return`, 13 `pattern_match`, 10 `unused_fun`, 9
+  `contract_supertype`, 5 `no_return`, 5 `exact_eq`, 2 `call`, 8
+  `pattern_match_cov`). This is tracked debt rather than a clean gate: the CI
+  step stays advisory and says so in a comment.
 
 ### Added
 

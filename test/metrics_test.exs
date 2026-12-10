@@ -1,7 +1,6 @@
 defmodule DataDiode.MetricsTest do
-  use ExUnit.Case, async: false
-
   alias DataDiode.Metrics
+  use ExUnit.Case, async: false
 
   setup do
     # Ensure the application is started
@@ -14,7 +13,7 @@ defmodule DataDiode.MetricsTest do
 
   describe "basic metrics" do
     test "metrics agent is running" do
-      assert Process.whereis(DataDiode.Metrics) != nil
+      assert Process.whereis(Metrics) != nil
     end
 
     test "inc_packets increments packet count" do
@@ -70,13 +69,13 @@ defmodule DataDiode.MetricsTest do
 
       stats = Metrics.get_stats()
 
-      # Should track top IPs
-      assert Enum.any?(stats.top_source_ips, fn {ip, count} ->
-               ip == "192.168.1.1" and count == 2
+      # Should track top IPs, as maps so the JSON encoder can serve them
+      assert Enum.any?(stats.top_source_ips, fn entry ->
+               entry.ip == "192.168.1.1" and entry.packets == 2
              end)
 
-      assert Enum.any?(stats.top_source_ips, fn {ip, count} ->
-               ip == "192.168.1.2" and count == 1
+      assert Enum.any?(stats.top_source_ips, fn entry ->
+               entry.ip == "192.168.1.2" and entry.packets == 1
              end)
     end
 

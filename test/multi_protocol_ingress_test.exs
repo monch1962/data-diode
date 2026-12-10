@@ -1,4 +1,10 @@
 defmodule DataDiode.MultiProtocolIngressTest do
+  alias DataDiode.RateLimiter
+  alias DataDiode.S1.Encapsulator
+  alias DataDiode.S1.Listener
+  alias DataDiode.S1.UDPListener
+  alias DataDiode.S2.DecapsulatorMock
+  alias DataDiode.S2.Listener, as: S2Listener
   use ExUnit.Case, async: false
   import Mox
 
@@ -7,11 +13,11 @@ defmodule DataDiode.MultiProtocolIngressTest do
   setup do
     # 1. Defense Configuration: Allow BOTH :modbus and :snmp
     Application.put_env(:data_diode, :protocol_allow_list, [:modbus, :snmp])
-    Application.put_env(:data_diode, :decapsulator, DataDiode.S2.DecapsulatorMock)
+    Application.put_env(:data_diode, :decapsulator, DecapsulatorMock)
 
     # 2. Setup ephemeral ports for isolated S2
     Application.put_env(:data_diode, :s2_port, 0)
-    {:ok, s2_pid} = DataDiode.S2.Listener.start_link(name: :s2_multi_isolated)
+    {:ok, s2_pid} = S2Listener.start_link(name: :s2_multi_isolated)
 
     # Get the S2 port
     socket_s2 = :sys.get_state(s2_pid)
@@ -19,14 +25,14 @@ defmodule DataDiode.MultiProtocolIngressTest do
 
     # 3. Setup local Encapsulator pointed at S2
     Application.put_env(:data_diode, :s2_port, s2_port)
-    {:ok, enc_pid} = DataDiode.S1.Encapsulator.start_link(name: :enc_multi_isolated)
+    {:ok, enc_pid} = Encapsulator.start_link(name: :enc_multi_isolated)
 
     # The per-IP limiter is one global process shared with every other test in
     # the suite: another test flooding 127.0.0.1 inside the same one-second
     # window would drop these packets before they ever reach the encapsulator,
     # making this test fail depending on run order.
-    if Process.whereis(DataDiode.RateLimiter) do
-      DataDiode.RateLimiter.reset_ip("127.0.0.1")
+    if Process.whereis(RateLimiter) do
+      RateLimiter.reset_ip("127.0.0.1")
     end
 
     # Point TCP handlers to our isolated encapsulator
@@ -34,15 +40,15 @@ defmodule DataDiode.MultiProtocolIngressTest do
 
     # 4. Setup TCP Listener (S1)
     Application.put_env(:data_diode, :s1_port, 0)
-    {:ok, s1_tcp_pid} = DataDiode.S1.Listener.start_link(name: :s1_tcp_multi_isolated)
+    {:ok, s1_tcp_pid} = Listener.start_link(name: :s1_tcp_multi_isolated)
     # This helper works because we used :name
-    s1_tcp_port = DataDiode.S1.Listener.port()
+    s1_tcp_port = Listener.port()
 
     # 5. Setup UDP Listener (S1)
     Application.put_env(:data_diode, :s1_udp_port, 0)
 
     {:ok, s1_udp_pid} =
-      DataDiode.S1.UDPListener.start_link(
+      UDPListener.start_link(
         name: :s1_udp_multi_isolated,
         encapsulator: enc_pid
       )
@@ -83,7 +89,7 @@ defmodule DataDiode.MultiProtocolIngressTest do
 
     # Expected Decapsulations
     # We expect 2 packets at S2. We'll send specific ones to distinguish.
-    expect(DataDiode.S2.DecapsulatorMock, :process_packet, 2, fn data ->
+    expect(DecapsulatorMock, :process_packet, 2, fn data ->
       # Extract payload to see what it is
       # Header is 4 bytes IP + 2 bytes Port. Total 6 bytes.
       # BUT wait, the decapsulated data is just the payload if processed correctly?
@@ -134,7 +140,7 @@ defmodule DataDiode.MultiProtocolIngressTest do
     # Only 1 packet should reach S2 (the allowed one)
     parent = self()
 
-    expect(DataDiode.S2.DecapsulatorMock, :process_packet, 1, fn _data ->
+    expect(DecapsulatorMock, :process_packet, 1, fn _data ->
       send(parent, :packet_reached_s2)
       :ok
     end)

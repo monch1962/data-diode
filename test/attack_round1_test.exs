@@ -1,4 +1,9 @@
 defmodule DataDiode.AttackRound1Test do
+  alias DataDiode.EnvironmentalMonitor
+  alias DataDiode.HealthAPI
+  alias DataDiode.RateLimiter
+  alias DataDiode.S1.Encapsulator
+
   @moduledoc """
   R1-R9: adversarial review of the diode's two externally reachable surfaces —
   the HTTP health/control API and the S1 ingress pipeline — plus the state
@@ -12,8 +17,6 @@ defmodule DataDiode.AttackRound1Test do
   import ExUnit.CaptureLog
   import Plug.Conn, only: [put_req_header: 3]
   import Plug.Test
-
-  alias DataDiode.HealthAPI
 
   @restart_path "/api/restart"
   @shutdown_path "/api/shutdown"
@@ -141,11 +144,11 @@ defmodule DataDiode.AttackRound1Test do
     payload = :binary.copy("A", 70_000)
 
     assert {:error, :payload_too_large} =
-             DataDiode.S1.Encapsulator.build_packet("127.0.0.1", 1234, payload)
+             Encapsulator.build_packet("127.0.0.1", 1234, payload)
   end
 
   test "R5: a normal payload still fabricates a packet with a valid checksum" do
-    assert {:ok, packet} = DataDiode.S1.Encapsulator.build_packet("127.0.0.1", 1234, "hello")
+    assert {:ok, packet} = Encapsulator.build_packet("127.0.0.1", 1234, "hello")
     size = byte_size(packet)
     <<header::binary-size(size - 4), checksum::32>> = packet
     assert :erlang.crc32(header) == checksum
@@ -155,7 +158,7 @@ defmodule DataDiode.AttackRound1Test do
   test "R6: the per-packet success path logs nothing at info level" do
     log =
       capture_log([level: :info], fn ->
-        DataDiode.S1.Encapsulator.log_packet_sent(42)
+        Encapsulator.log_packet_sent(42)
       end)
 
     assert log == "",
@@ -167,7 +170,7 @@ defmodule DataDiode.AttackRound1Test do
     failing = fn _packet -> {:error, :eagain} end
 
     {micros, result} =
-      :timer.tc(fn -> DataDiode.S1.Encapsulator.send_packet_with(failing, <<0::64>>) end)
+      :timer.tc(fn -> Encapsulator.send_packet_with(failing, <<0::64>>) end)
 
     assert result == {:error, :eagain}
 
@@ -178,16 +181,16 @@ defmodule DataDiode.AttackRound1Test do
   # ── R8: the per-IP rate limiter must bound its own memory ────────────────
   test "R8: tracked IPs are capped so address rotation cannot grow memory without bound" do
     name = :attack_round1_rate_limiter
-    start_supervised!({DataDiode.RateLimiter, name: name, max_packets_per_second: 500})
+    start_supervised!({RateLimiter, name: name, max_packets_per_second: 500})
 
     for i <- 1..12_000 do
-      DataDiode.RateLimiter.check_rate_limit("10.0.#{div(i, 256)}.#{rem(i, 256)}", name)
+      RateLimiter.check_rate_limit("10.0.#{div(i, 256)}.#{rem(i, 256)}", name)
     end
 
     state = :sys.get_state(name)
     tracked = map_size(state.ip_counts)
 
-    assert tracked <= DataDiode.RateLimiter.max_tracked_ips(),
+    assert tracked <= RateLimiter.max_tracked_ips(),
            "rate limiter tracks #{tracked} source addresses with no cap; spoofed UDP sources exhaust memory"
   end
 
@@ -208,11 +211,11 @@ defmodule DataDiode.AttackRound1Test do
   # ── R9: a nil thermal state makes the monitor call itself ────────────────
   test "R9: get_current_state survives a nil thermal state instead of self-calling" do
     pid =
-      Process.whereis(DataDiode.EnvironmentalMonitor) ||
-        start_supervised!(DataDiode.EnvironmentalMonitor)
+      Process.whereis(EnvironmentalMonitor) ||
+        start_supervised!(EnvironmentalMonitor)
 
     :sys.replace_state(pid, fn state -> %{state | thermal_state: nil} end)
 
-    assert is_map(DataDiode.EnvironmentalMonitor.get_current_state())
+    assert is_map(EnvironmentalMonitor.get_current_state())
   end
 end

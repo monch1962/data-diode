@@ -112,33 +112,31 @@ defmodule DataDiode.NetworkGuard do
 
   defp check_interface(interface) do
     # Use 'ip' command to check if interface is up
-    try do
-      case System.cmd("ip", ["link", "show", interface]) do
-        {output, 0} ->
-          up = String.contains?(output, "UP")
-          lower_up = String.contains?(output, "LOWER_UP")
-          carrier = String.contains?(output, "state UP")
+    case System.cmd("ip", ["link", "show", interface]) do
+      {output, 0} ->
+        up = String.contains?(output, "UP")
+        lower_up = String.contains?(output, "LOWER_UP")
+        carrier = String.contains?(output, "state UP")
 
-          # Interface is truly up when all conditions are met
-          %{up: up and lower_up and carrier, interface: interface}
+        # Interface is truly up when all conditions are met
+        %{up: up and lower_up and carrier, interface: interface}
 
-        {output, _exit_code} ->
-          # Interface doesn't exist or command failed
-          Logger.warning(
-            "NetworkGuard: Cannot check interface #{interface}: #{String.trim(output)}"
-          )
-
-          %{up: false, interface: interface}
-      end
-    rescue
-      e ->
-        # Command doesn't exist on this platform (e.g., macOS)
+      {output, _exit_code} ->
+        # Interface doesn't exist or command failed
         Logger.warning(
-          "NetworkGuard: 'ip' command not available on this platform: #{Exception.message(e)}"
+          "NetworkGuard: Cannot check interface #{interface}: #{String.trim(output)}"
         )
 
-        %{up: false, interface: interface, error: "command_not_found"}
+        %{up: false, interface: interface}
     end
+  rescue
+    e ->
+      # Command doesn't exist on this platform (e.g., macOS)
+      Logger.warning(
+        "NetworkGuard: 'ip' command not available on this platform: #{Exception.message(e)}"
+      )
+
+      %{up: false, interface: interface, error: "command_not_found"}
   end
 
   # History and flapping detection

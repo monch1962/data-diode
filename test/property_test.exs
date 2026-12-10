@@ -1,9 +1,9 @@
 defmodule DataDiode.PropertyTest do
+  alias DataDiode.NetworkHelpers
   use ExUnit.Case, async: true
   @moduletag :property
 
   import StreamData
-  alias DataDiode.NetworkHelpers
 
   describe "Network Helpers Properties" do
     test "IP binary conversion produces valid format (100 samples)" do

@@ -1,4 +1,11 @@
 defmodule ChaosEngineeringTest do
+  alias DataDiode.CircuitBreaker
+  alias DataDiode.ConnectionRateLimiter
+  alias DataDiode.Metrics
+  alias DataDiode.S1.Encapsulator
+  alias DataDiode.S1.Listener
+  alias DataDiode.S2.Listener, as: S2Listener
+  alias DataDiode.Supervisor, as: DataDiodeSupervisor
   use ExUnit.Case, async: false
   require Logger
 
@@ -13,28 +20,28 @@ defmodule ChaosEngineeringTest do
 
   describe "Process Failure Chaos" do
     test "system continues when Encapsulator crashes" do
-      encapsulator_pid = Process.whereis(DataDiode.S1.Encapsulator)
+      encapsulator_pid = Process.whereis(Encapsulator)
       assert encapsulator_pid != nil
 
-      initial_metrics = DataDiode.Metrics.get_stats()
+      initial_metrics = Metrics.get_stats()
 
       Logger.info("ChaosTest: Crashing Encapsulator...")
       Process.exit(encapsulator_pid, :kill)
 
       Process.sleep(500)
 
-      restarted_pid = Process.whereis(DataDiode.S1.Encapsulator)
+      restarted_pid = Process.whereis(Encapsulator)
       assert restarted_pid != nil
       refute restarted_pid == encapsulator_pid
 
       Logger.info("ChaosTest: Encapsulator restarted successfully")
-      assert Process.whereis(DataDiode.S1.Listener) != nil
+      assert Process.whereis(Listener) != nil
 
       :ok
     end
 
     test "system continues when S2 Listener crashes" do
-      listener_pid = Process.whereis(DataDiode.S2.Listener)
+      listener_pid = Process.whereis(S2Listener)
       assert listener_pid != nil
 
       Logger.info("ChaosTest: Crashing S2 Listener...")
@@ -42,7 +49,7 @@ defmodule ChaosEngineeringTest do
 
       Process.sleep(500)
 
-      restarted_pid = Process.whereis(DataDiode.S2.Listener)
+      restarted_pid = Process.whereis(S2Listener)
       assert restarted_pid != nil
       refute restarted_pid == listener_pid
 
@@ -51,9 +58,9 @@ defmodule ChaosEngineeringTest do
     end
 
     test "system handles multiple simultaneous process crashes" do
-      encapsulator = Process.whereis(DataDiode.S1.Encapsulator)
-      s1_listener = Process.whereis(DataDiode.S1.Listener)
-      s2_listener = Process.whereis(DataDiode.S2.Listener)
+      encapsulator = Process.whereis(Encapsulator)
+      s1_listener = Process.whereis(Listener)
+      s2_listener = Process.whereis(S2Listener)
 
       Logger.info("ChaosTest: Crashing multiple processes simultaneously...")
 
@@ -63,9 +70,9 @@ defmodule ChaosEngineeringTest do
 
       Process.sleep(1000)
 
-      assert Process.whereis(DataDiode.S1.Encapsulator) != nil
-      assert Process.whereis(DataDiode.S1.Listener) != nil
-      assert Process.whereis(DataDiode.S2.Listener) != nil
+      assert Process.whereis(Encapsulator) != nil
+      assert Process.whereis(Listener) != nil
+      assert Process.whereis(S2Listener) != nil
 
       Logger.info("ChaosTest: All processes recovered successfully")
       :ok
@@ -76,7 +83,7 @@ defmodule ChaosEngineeringTest do
     test "system handles rapid connection attempts" do
       Logger.info("ChaosTest: Testing connection rate limiting...")
 
-      port = DataDiode.S1.Listener.port()
+      port = Listener.port()
 
       tasks =
         for _i <- 1..50 do
@@ -99,9 +106,9 @@ defmodule ChaosEngineeringTest do
 
       Logger.info("ChaosTest: #{connected} connected, #{failed} failed")
 
-      assert Process.whereis(DataDiode.S1.Listener) != nil
+      assert Process.whereis(Listener) != nil
 
-      stats = DataDiode.ConnectionRateLimiter.get_stats()
+      stats = ConnectionRateLimiter.get_stats()
       Logger.info("ChaosTest: Rate limiter stats: #{inspect(stats)}")
 
       :ok
@@ -116,8 +123,8 @@ defmodule ChaosEngineeringTest do
 
       Process.sleep(100)
 
-      assert Process.whereis(DataDiode.S1.Encapsulator) != nil
-      assert Process.whereis(DataDiode.S2.Listener) != nil
+      assert Process.whereis(Encapsulator) != nil
+      assert Process.whereis(S2Listener) != nil
 
       :binary.part(large_binary, 0, 0)
 
@@ -131,11 +138,11 @@ defmodule ChaosEngineeringTest do
       Logger.info("ChaosTest: Testing circuit breaker...")
 
       # Explicitly start the circuit breaker
-      {:ok, _pid} = DataDiode.CircuitBreaker.start_link(:udp_send)
+      {:ok, _pid} = CircuitBreaker.start_link(:udp_send)
 
-      DataDiode.CircuitBreaker.reset(:udp_send)
+      CircuitBreaker.reset(:udp_send)
 
-      initial_state = DataDiode.CircuitBreaker.get_state(:udp_send)
+      initial_state = CircuitBreaker.get_state(:udp_send)
       Logger.info("ChaosTest: Initial state: #{inspect(initial_state)}")
 
       assert Map.has_key?(initial_state, :state)
@@ -145,13 +152,13 @@ defmodule ChaosEngineeringTest do
 
     test "circuit breaker state persists across calls" do
       # Explicitly start the circuit breaker
-      {:ok, _pid} = DataDiode.CircuitBreaker.start_link(:udp_send)
+      {:ok, _pid} = CircuitBreaker.start_link(:udp_send)
 
-      DataDiode.CircuitBreaker.reset(:udp_send)
+      CircuitBreaker.reset(:udp_send)
 
-      state1 = DataDiode.CircuitBreaker.get_state(:udp_send)
+      state1 = CircuitBreaker.get_state(:udp_send)
       Process.sleep(100)
-      state2 = DataDiode.CircuitBreaker.get_state(:udp_send)
+      state2 = CircuitBreaker.get_state(:udp_send)
 
       assert state1.state == state2.state
 
@@ -161,12 +168,12 @@ defmodule ChaosEngineeringTest do
 
   describe "Supervision Tree Recovery" do
     test "supervision tree restarts crashed processes" do
-      metrics_pid = Process.whereis(DataDiode.Metrics)
+      metrics_pid = Process.whereis(Metrics)
       Process.exit(metrics_pid, :kill)
 
       Process.sleep(500)
 
-      new_metrics_pid = Process.whereis(DataDiode.Metrics)
+      new_metrics_pid = Process.whereis(Metrics)
       assert new_metrics_pid != nil
 
       Logger.info("ChaosTest: Supervision tree working correctly")
@@ -175,17 +182,17 @@ defmodule ChaosEngineeringTest do
 
     test "restart intensity not exceeded under normal crashes" do
       for _i <- 1..3 do
-        pid = Process.whereis(DataDiode.S1.Encapsulator)
+        pid = Process.whereis(Encapsulator)
         if pid, do: Process.exit(pid, :kill)
         Process.sleep(100)
       end
 
       Process.sleep(500)
 
-      supervisor_pid = Process.whereis(DataDiode.Supervisor)
+      supervisor_pid = Process.whereis(DataDiodeSupervisor)
       assert supervisor_pid != nil
 
-      assert Process.whereis(DataDiode.S1.Encapsulator) != nil
+      assert Process.whereis(Encapsulator) != nil
 
       Logger.info("ChaosTest: Supervision tree handled restarts correctly")
       :ok

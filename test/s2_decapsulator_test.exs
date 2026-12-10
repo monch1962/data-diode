@@ -1,6 +1,6 @@
 defmodule DataDiode.S2.DecapsulatorTest do
-  use ExUnit.Case, async: true
   alias DataDiode.S2.Decapsulator
+  use ExUnit.Case, async: true
 
   @test_payload "Sensor data: 2025-01-01"
 

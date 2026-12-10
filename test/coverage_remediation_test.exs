@@ -1,4 +1,11 @@
 defmodule DataDiode.CoverageRemediationTest do
+  alias DataDiode.DiskCleaner
+  alias DataDiode.Metrics
+  alias DataDiode.S1.Heartbeat
+  alias DataDiode.S2.Decapsulator
+  alias DataDiode.S2.HeartbeatMonitor
+  alias DataDiode.SystemMonitor
+  alias DataDiode.Watchdog
   use ExUnit.Case, async: false
   import ExUnit.CaptureLog
 
@@ -9,33 +16,33 @@ defmodule DataDiode.CoverageRemediationTest do
 
   test "S1 Heartbeat: unexpected message" do
     assert capture_log(fn ->
-             send(DataDiode.S1.Heartbeat, :unexpected)
+             send(Heartbeat, :unexpected)
              Process.sleep(10)
            end) =~ "S1 Heartbeat: Received unexpected message: :unexpected"
   end
 
   test "S2 HeartbeatMonitor: unexpected message" do
     assert capture_log(fn ->
-             send(DataDiode.S2.HeartbeatMonitor, :unexpected)
+             send(HeartbeatMonitor, :unexpected)
              Process.sleep(10)
            end) =~ "S2 HeartbeatMonitor: Received unexpected message: :unexpected"
   end
 
   test "SystemMonitor: unexpected message and df failure" do
     assert capture_log(fn ->
-             send(DataDiode.SystemMonitor, :unexpected)
+             send(SystemMonitor, :unexpected)
              Process.sleep(10)
            end) =~ "SystemMonitor: Received unexpected message: :unexpected"
 
-    assert DataDiode.SystemMonitor.get_disk_free(nil) == "unknown"
-    assert DataDiode.SystemMonitor.get_disk_free("/invalid/path") == "unknown"
+    assert SystemMonitor.get_disk_free(nil) == "unknown"
+    assert SystemMonitor.get_disk_free("/invalid/path") == "unknown"
   end
 
   test "DiskCleaner: df failure path" do
     # We can't easily make System.cmd fail unless we mock it,
     # but we can test the public helper with a bad path.
     # Actually get_disk_free_percent is public.
-    assert DataDiode.DiskCleaner.get_disk_free_percent("/non/existent/path/at/all") == 100
+    assert DiskCleaner.get_disk_free_percent("/non/existent/path/at/all") == 100
   end
 
   test "Watchdog: pulse write failure" do
@@ -44,7 +51,7 @@ defmodule DataDiode.CoverageRemediationTest do
     File.mkdir_p!(tmp_dir)
 
     assert capture_log(fn ->
-             DataDiode.Watchdog.pulse(tmp_dir)
+             Watchdog.pulse(tmp_dir)
            end) =~ "Watchdog: Failed to pulse"
 
     File.rm_rf(tmp_dir)
@@ -56,7 +63,7 @@ defmodule DataDiode.CoverageRemediationTest do
     # Or just ensure data_dir is a file.
 
     orig_dir = Application.get_env(:data_diode, :data_dir)
-    DataDiode.Metrics.reset_stats()
+    Metrics.reset_stats()
 
     # Use a file as the data_dir
     tmp_file = Path.join(System.tmp_dir!(), "decapsulator_fail_file")
@@ -68,7 +75,7 @@ defmodule DataDiode.CoverageRemediationTest do
     full_packet = packet <> <<checksum::32>>
 
     assert capture_log(fn ->
-             assert {:error, _} = DataDiode.S2.Decapsulator.process_packet(full_packet)
+             assert {:error, _} = Decapsulator.process_packet(full_packet)
            end) =~ "S2: Secure write failed"
 
     # Restore

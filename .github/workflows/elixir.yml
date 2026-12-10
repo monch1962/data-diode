@@ -35,7 +35,9 @@ jobs:
     - name: Restore PLT cache for Dialyzer
       uses: actions/cache@v4
       with:
-        path: _build
+        path: |
+          _build
+          priv/plts
         key: ${{ runner.os }}-plt-${{ hashFiles('**/mix.lock') }}
         restore-keys: ${{ runner.os }}-plt-
     - name: Install dependencies
@@ -43,7 +45,11 @@ jobs:
     - name: Run code quality checks (Credo)
       run: mix credo --strict
     - name: Run static type analysis (Dialyzer)
-      run: mix dialyzer --plt
+      # Advisory: this step used to be unable to run at all (a committed PLT
+      # embedded macOS build paths, and --plt only built the PLT without
+      # analysing). It now runs and reports 78 pre-existing warnings across 8
+      # modules; keep it non-blocking until that backlog is burnt down.
+      run: mix dialyzer
       continue-on-error: true
     - name: Run tests with coverage
       run: mix test --cover

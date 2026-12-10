@@ -1,7 +1,7 @@
 defmodule DataDiode.S1.EncapsulatorTest do
+  alias DataDiode.S1.Encapsulator
   # Not async because we modify global config
   use ExUnit.Case, async: false
-  alias DataDiode.S1.Encapsulator
 
   setup do
     # Open a local UDP socket to receive the packet

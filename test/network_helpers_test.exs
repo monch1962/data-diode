@@ -1,6 +1,6 @@
 defmodule DataDiode.NetworkHelpersTest do
-  use ExUnit.Case
   alias DataDiode.NetworkHelpers
+  use ExUnit.Case
 
   describe "parse_ip_address/1" do
     test "parses valid IPv4 addresses" do

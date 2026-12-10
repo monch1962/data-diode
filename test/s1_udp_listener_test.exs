@@ -1,4 +1,8 @@
 defmodule DataDiode.S1.UDPListenerTest do
+  alias DataDiode.S1.Encapsulator
+  alias DataDiode.S1.UDPListener
+  alias DataDiode.S2.DecapsulatorMock
+  alias DataDiode.S2.Listener
   use ExUnit.Case, async: false
   import Mox
 
@@ -7,7 +11,7 @@ defmodule DataDiode.S1.UDPListenerTest do
   setup do
     # Configure ports
     Application.put_env(:data_diode, :s1_udp_port, 0)
-    Application.put_env(:data_diode, :decapsulator, DataDiode.S2.DecapsulatorMock)
+    Application.put_env(:data_diode, :decapsulator, DecapsulatorMock)
 
     # Start app dependencies if not started
     Application.ensure_all_started(:data_diode)
@@ -25,8 +29,8 @@ defmodule DataDiode.S1.UDPListenerTest do
 
     # 1. Start isolated S2 Listener on ephemeral port
     Application.put_env(:data_diode, :s2_port, 0)
-    Application.put_env(:data_diode, :decapsulator, DataDiode.S2.DecapsulatorMock)
-    {:ok, s2_pid} = DataDiode.S2.Listener.start_link(name: :s2_test_instance)
+    Application.put_env(:data_diode, :decapsulator, DecapsulatorMock)
+    {:ok, s2_pid} = Listener.start_link(name: :s2_test_instance)
 
     # Get the S2 port
     socket_s2 = :sys.get_state(s2_pid)
@@ -35,11 +39,11 @@ defmodule DataDiode.S1.UDPListenerTest do
     # 2. Start a local Encapsulator pointed at our isolated S2
     # We pass s2_port in the environment since the GenServer reads it from there in init
     Application.put_env(:data_diode, :s2_port, s2_port)
-    {:ok, enc_pid} = DataDiode.S1.Encapsulator.start_link(name: :isolated_encapsulator)
+    {:ok, enc_pid} = Encapsulator.start_link(name: :isolated_encapsulator)
 
     # 3. Start S1 UDP Listener pointing to our local Encapsulator
     {:ok, s1_udp_pid} =
-      DataDiode.S1.UDPListener.start_link(
+      UDPListener.start_link(
         name: :s1_udp_test_instance,
         encapsulator: enc_pid
       )
@@ -54,7 +58,7 @@ defmodule DataDiode.S1.UDPListenerTest do
     # Prepare expectation
     parent = self()
 
-    expect(DataDiode.S2.DecapsulatorMock, :process_packet, fn _data ->
+    expect(DecapsulatorMock, :process_packet, fn _data ->
       send(parent, :packet_reached_s2)
       :ok
     end)
@@ -75,14 +79,14 @@ defmodule DataDiode.S1.UDPListenerTest do
   test "S1 UDP Listener handles configuration edge cases" do
     # 1. Port is nil (disabled)
     Application.put_env(:data_diode, :s1_udp_port, nil)
-    assert DataDiode.S1.UDPListener.start_link(name: :s1_udp_nil_test) == :ignore
+    assert UDPListener.start_link(name: :s1_udp_nil_test) == :ignore
 
     # 2. Invalid port (string)
     Application.put_env(:data_diode, :s1_udp_port, "ABC")
     Process.flag(:trap_exit, true)
 
     assert {:error, :invalid_config} =
-             DataDiode.S1.UDPListener.start_link(name: :s1_udp_invalid_test)
+             UDPListener.start_link(name: :s1_udp_invalid_test)
 
     Process.flag(:trap_exit, false)
 
@@ -91,17 +95,17 @@ defmodule DataDiode.S1.UDPListenerTest do
 
     # Valid IP
     Application.put_env(:data_diode, :s1_ip, "127.0.0.1")
-    {:ok, p1} = DataDiode.S1.UDPListener.start_link(name: :s1_udp_ip_test)
+    {:ok, p1} = UDPListener.start_link(name: :s1_udp_ip_test)
     GenServer.stop(p1)
 
     # :any
     Application.put_env(:data_diode, :s1_ip, :any)
-    {:ok, p_any} = DataDiode.S1.UDPListener.start_link(name: :s1_udp_any_test)
+    {:ok, p_any} = UDPListener.start_link(name: :s1_udp_any_test)
     GenServer.stop(p_any)
 
     # Invalid IP (should fall back to :any)
     Application.put_env(:data_diode, :s1_ip, "999.999.999.999")
-    {:ok, p2} = DataDiode.S1.UDPListener.start_link(name: :s1_udp_bad_ip_test)
+    {:ok, p2} = UDPListener.start_link(name: :s1_udp_bad_ip_test)
     GenServer.stop(p2)
 
     # Restore
@@ -111,7 +115,7 @@ defmodule DataDiode.S1.UDPListenerTest do
   test "S1 UDP Listener handles socket errors and unexpected messages" do
     import ExUnit.CaptureLog
 
-    {:ok, pid} = DataDiode.S1.UDPListener.start_link(name: :s1_udp_error_test)
+    {:ok, pid} = UDPListener.start_link(name: :s1_udp_error_test)
 
     # 1. Unexpected message
     assert capture_log(fn ->
@@ -143,14 +147,14 @@ defmodule DataDiode.S1.UDPListenerTest do
 
     Application.put_env(:data_diode, :s1_udp_port, port)
     Process.flag(:trap_exit, true)
-    assert {:error, :eaddrinuse} = DataDiode.S1.UDPListener.start_link(name: :s1_udp_in_use_test)
+    assert {:error, :eaddrinuse} = UDPListener.start_link(name: :s1_udp_in_use_test)
     Process.flag(:trap_exit, false)
 
     :gen_udp.close(socket)
   end
 
   test "S1 UDP Listener handles non-tuple IP addresses" do
-    {:ok, pid} = DataDiode.S1.UDPListener.start_link(name: :s1_udp_str_ip_test)
+    {:ok, pid} = UDPListener.start_link(name: :s1_udp_str_ip_test)
 
     # Manually send a message where IP is a string (rare but possible via manual process msg)
     # This exercises the fallback in ip_to_string/1

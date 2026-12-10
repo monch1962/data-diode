@@ -1,7 +1,8 @@
 defmodule DataDiode.S1.ListenerTest do
+  alias DataDiode.S1.HandlerSupervisor
+  alias DataDiode.S1.Listener
   use ExUnit.Case, async: false
   import ExUnit.CaptureLog
-  alias DataDiode.S1.Listener
 
   setup do
     # Force ephemeral ports to avoid :eaddrinuse
@@ -61,7 +62,7 @@ defmodule DataDiode.S1.ListenerTest do
     # Verify at least one child was started in HandlerSupervisor
     # We use a simple retry loop because start_handler is async
     wait_until(fn ->
-      %{active: count} = DynamicSupervisor.count_children(DataDiode.S1.HandlerSupervisor)
+      %{active: count} = DynamicSupervisor.count_children(HandlerSupervisor)
       count >= 1
     end)
 

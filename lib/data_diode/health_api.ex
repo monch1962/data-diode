@@ -95,14 +95,15 @@ defmodule DataDiode.HealthAPI do
           message: "Invalid or missing authentication token"
         })
 
-      not control_command_available?() ->
+      not control_command_available?(:restart) ->
         send_json(conn, 503, %{
           error: "control_unavailable",
-          message: "No shutdown binary on this host; the restart would be a no-op"
+          message: "No restart command on this host; the restart would be a no-op"
         })
 
       true ->
         trigger_graceful_restart()
+
         send_json(conn, 200, %{status: "restarting", message: "System will restart in 10 seconds"})
     end
   end
@@ -116,10 +117,10 @@ defmodule DataDiode.HealthAPI do
           message: "Invalid or missing authentication token"
         })
 
-      not control_command_available?() ->
+      not control_command_available?(:power_off) ->
         send_json(conn, 503, %{
           error: "control_unavailable",
-          message: "No shutdown binary on this host; the shutdown would be a no-op"
+          message: "No power-off command on this host; the shutdown would be a no-op"
         })
 
       true ->
@@ -277,31 +278,26 @@ defmodule DataDiode.HealthAPI do
   end
 
   defp get_file_ages(dat_files) do
-    mtimes =
-      Enum.map(dat_files, fn file ->
-        case File.stat(file) do
-          {:ok, stat} ->
-            # Convert mtime to DateTime if it's not already
-            case stat.mtime do
-              %DateTime{} = dt ->
-                dt
-
-              {{_y, _m, _d}, {_h, _min, _s}} = erl_time ->
-                # Convert Erlang-style tuple to DateTime
-                erl_time
-                |> NaiveDateTime.from_erl!()
-                |> DateTime.from_naive!("Etc/UTC")
-
-              _ ->
-                DateTime.from_unix!(0)
-            end
-
-          _ ->
-            DateTime.from_unix!(0)
-        end
-      end)
-
+    mtimes = Enum.map(dat_files, &file_mtime/1)
     {Enum.min(mtimes), Enum.max(mtimes)}
+  end
+
+  # File.Stat.mtime is a DateTime on modern OTP but an Erlang datetime tuple on
+  # releases built against older runtimes; both shapes are normalised here so the
+  # caller stays a single flat expression.
+  defp file_mtime(file) do
+    case File.stat(file) do
+      {:ok, %{mtime: %DateTime{} = dt}} ->
+        dt
+
+      {:ok, %{mtime: {{_, _, _}, {_, _, _}} = erl_time}} ->
+        erl_time
+        |> NaiveDateTime.from_erl!()
+        |> DateTime.from_naive!("Etc/UTC")
+
+      _ ->
+        DateTime.from_unix!(0)
+    end
   end
 
   defp get_critical_processes do
@@ -526,37 +522,28 @@ defmodule DataDiode.HealthAPI do
   # `uptime`/`top` may not exist; a health endpoint that 500s when a probe is
   # unavailable is worse than one that reports the probe as unknown.
   @spec safe_cmd(String.t(), [String.t()]) :: {:ok, String.t()} | {:error, term()}
-  def safe_cmd(cmd, args) do
-    case System.cmd(cmd, args, stderr_to_stdout: true) do
-      {output, 0} -> {:ok, output}
-      {output, code} -> {:error, {:exit_status, code, output}}
-    end
-  rescue
-    error -> {:error, error}
-  end
+  def safe_cmd(cmd, args), do: DataDiode.SystemControl.run_command(cmd, args)
 
   # Control actions
 
   # A control action that cannot run must not crash the request process, and it
   # must not look like it worked: the shipped alpine image has no `shutdown`
   # binary, so a 200 without this check was a silent no-op.
-  defp control_command_available? do
-    System.find_executable("shutdown") != nil
-  end
+  defp control_command_available?(action), do: DataDiode.SystemControl.available?(action)
 
-  defp run_control_command(cmd, args) do
-    case safe_cmd(cmd, args) do
+  defp log_control_result(action, result) do
+    case result do
       {:ok, _out} ->
         :ok
 
-      {:error, %ErlangError{original: :enoent}} ->
-        Logger.error("HealthAPI: '#{cmd}' is not available on this host — nothing happened")
+      {:error, :unavailable} ->
+        Logger.error("HealthAPI: no #{action} command on this host — nothing happened")
 
       {:error, {:exit_status, code, out}} ->
-        Logger.error("HealthAPI: '#{cmd}' failed with status #{code}: #{String.trim(out)}")
+        Logger.error("HealthAPI: #{action} failed with status #{code}: #{String.trim(out)}")
 
       {:error, other} ->
-        Logger.error("HealthAPI: '#{cmd}' failed: #{inspect(other)}")
+        Logger.error("HealthAPI: #{action} failed: #{inspect(other)}")
     end
   end
 
@@ -565,7 +552,7 @@ defmodule DataDiode.HealthAPI do
       Logger.warning("HealthAPI: Graceful restart requested via API")
       # Give time for response
       Process.sleep(10_000)
-      run_control_command("shutdown", ["-r", "+1"])
+      log_control_result(:restart, DataDiode.SystemControl.run(:restart))
     end)
   end
 
@@ -574,7 +561,7 @@ defmodule DataDiode.HealthAPI do
       Logger.warning("HealthAPI: Graceful shutdown requested via API")
       # Give time for response
       Process.sleep(10_000)
-      run_control_command("shutdown", ["-h", "+1"])
+      log_control_result(:power_off, DataDiode.SystemControl.run(:power_off))
     end)
   end
 

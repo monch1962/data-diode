@@ -1,4 +1,9 @@
 defmodule ConcurrentStateTest do
+  alias DataDiode.CircuitBreaker
+  alias DataDiode.ConnectionRateLimiter
+  alias DataDiode.EnvironmentalMonitor
+  alias DataDiode.Metrics
+  alias DataDiode.RateLimiter
   use ExUnit.Case, async: false
   require Logger
 
@@ -14,13 +19,13 @@ defmodule ConcurrentStateTest do
       test_ip = "192.168.1.100"
 
       # Reset rate limiter state for this IP
-      DataDiode.RateLimiter.reset_ip(test_ip)
+      RateLimiter.reset_ip(test_ip)
 
       # Spawn 200 concurrent processes checking rate limit (more than the burst capacity)
       tasks =
         for _i <- 1..200 do
           Task.async(fn ->
-            DataDiode.RateLimiter.check_rate_limit(test_ip)
+            RateLimiter.check_rate_limit(test_ip)
           end)
         end
 
@@ -56,7 +61,7 @@ defmodule ConcurrentStateTest do
         for ip <- ips do
           for _j <- 1..10 do
             Task.async(fn ->
-              DataDiode.RateLimiter.check_rate_limit(ip)
+              RateLimiter.check_rate_limit(ip)
             end)
           end
         end
@@ -82,14 +87,14 @@ defmodule ConcurrentStateTest do
       Application.ensure_all_started(:data_diode)
 
       # Explicitly start the circuit breaker
-      {:ok, _pid} = DataDiode.CircuitBreaker.start_link(:test_concurrent)
+      {:ok, _pid} = CircuitBreaker.start_link(:test_concurrent)
 
       # Spawn 50 concurrent circuit breaker calls
       tasks =
         for _i <- 1..50 do
           Task.async(fn ->
             # Use a simple function that won't fail
-            DataDiode.CircuitBreaker.call(:test_concurrent, fn -> :ok end)
+            CircuitBreaker.call(:test_concurrent, fn -> :ok end)
           end)
         end
 
@@ -110,7 +115,7 @@ defmodule ConcurrentStateTest do
       Application.ensure_all_started(:data_diode)
 
       # Explicitly start the circuit breaker
-      {:ok, _pid} = DataDiode.CircuitBreaker.start_link(:test_state_access)
+      {:ok, _pid} = CircuitBreaker.start_link(:test_state_access)
 
       # Spawn concurrent state readers and writers
       tasks =
@@ -118,13 +123,13 @@ defmodule ConcurrentStateTest do
           # State readers
           for _i <- 1..20 do
             Task.async(fn ->
-              DataDiode.CircuitBreaker.get_state(:test_state_access)
+              CircuitBreaker.get_state(:test_state_access)
             end)
           end,
           # State writers (reset)
           for _i <- 1..5 do
             Task.async(fn ->
-              DataDiode.CircuitBreaker.reset(:test_state_access)
+              CircuitBreaker.reset(:test_state_access)
             end)
           end
         ]
@@ -133,7 +138,7 @@ defmodule ConcurrentStateTest do
       _results = Task.await_many(tasks, 5000)
 
       # Final state should be valid
-      final_state = DataDiode.CircuitBreaker.get_state(:test_state_access)
+      final_state = CircuitBreaker.get_state(:test_state_access)
       assert Map.has_key?(final_state, :state)
 
       Logger.info("ConcurrentStateTest: Circuit breaker state remained consistent")
@@ -149,13 +154,13 @@ defmodule ConcurrentStateTest do
       Application.ensure_all_started(:data_diode)
 
       # Get initial metrics
-      initial = DataDiode.Metrics.get_stats()
+      initial = Metrics.get_stats()
 
       # Spawn 100 concurrent increments
       tasks =
         for _i <- 1..100 do
           Task.async(fn ->
-            DataDiode.Metrics.inc_packets()
+            Metrics.inc_packets()
           end)
         end
 
@@ -163,7 +168,7 @@ defmodule ConcurrentStateTest do
       Task.await_many(tasks, 5000)
 
       # Get final metrics
-      final = DataDiode.Metrics.get_stats()
+      final = Metrics.get_stats()
 
       # Packet count should have increased
       assert final.packets_forwarded >= initial.packets_forwarded + 100
@@ -185,15 +190,15 @@ defmodule ConcurrentStateTest do
         [
           # Packet increments
           for _i <- 1..50 do
-            Task.async(fn -> DataDiode.Metrics.inc_packets() end)
+            Task.async(fn -> Metrics.inc_packets() end)
           end,
           # Error increments
           for _i <- 1..25 do
-            Task.async(fn -> DataDiode.Metrics.inc_errors() end)
+            Task.async(fn -> Metrics.inc_errors() end)
           end,
           # Metrics reads
           for _i <- 1..25 do
-            Task.async(fn -> DataDiode.Metrics.get_stats() end)
+            Task.async(fn -> Metrics.get_stats() end)
           end
         ]
         |> List.flatten()
@@ -215,13 +220,13 @@ defmodule ConcurrentStateTest do
       Application.ensure_all_started(:data_diode)
 
       # Reset stats
-      DataDiode.ConnectionRateLimiter.reset_counter()
+      ConnectionRateLimiter.reset_counter()
 
       # Spawn 50 concurrent connection checks
       tasks =
         for _i <- 1..50 do
           Task.async(fn ->
-            DataDiode.ConnectionRateLimiter.allow_connection?()
+            ConnectionRateLimiter.allow_connection?()
           end)
         end
 
@@ -251,7 +256,7 @@ defmodule ConcurrentStateTest do
       tasks =
         for _i <- 1..20 do
           Task.async(fn ->
-            DataDiode.ConnectionRateLimiter.get_stats()
+            ConnectionRateLimiter.get_stats()
           end)
         end
 
@@ -279,7 +284,7 @@ defmodule ConcurrentStateTest do
       tasks =
         for _i <- 1..20 do
           Task.async(fn ->
-            DataDiode.EnvironmentalMonitor.get_current_state()
+            EnvironmentalMonitor.get_current_state()
           end)
         end
 
@@ -308,14 +313,14 @@ defmodule ConcurrentStateTest do
 
       # Use all IPs
       for ip <- test_ips do
-        DataDiode.RateLimiter.check_rate_limit(ip)
+        RateLimiter.check_rate_limit(ip)
       end
 
       # Wait for cleanup (scheduled every 60 seconds, but we can test state access)
       Process.sleep(100)
 
       # Verify state is consistent
-      stats = DataDiode.RateLimiter.get_stats()
+      stats = RateLimiter.get_stats()
 
       assert is_map(stats)
 

@@ -1,11 +1,11 @@
 defmodule DataDiode.LongTermRobustnessTest do
-  use ExUnit.Case, async: false
-  import ExUnit.CaptureLog
-  require Logger
-
+  alias DataDiode.S1.Encapsulator
   alias DataDiode.S1.Listener, as: S1Listener
   alias DataDiode.S1.TCPHandler
   alias DataDiode.S2.Listener, as: S2Listener
+  use ExUnit.Case, async: false
+  import ExUnit.CaptureLog
+  require Logger
 
   defp wait_for_death(pid, count \\ 20)
   defp wait_for_death(_pid, 0), do: :ok
@@ -119,7 +119,7 @@ defmodule DataDiode.LongTermRobustnessTest do
   @tag :robustness
   test "S1.Encapsulator exhaustive branch coverage" do
     capture_log(fn ->
-      send(DataDiode.S1.Encapsulator, :unknown)
+      send(Encapsulator, :unknown)
       Process.sleep(50)
     end) =~ "S1 Encapsulator: Received unexpected message"
   end
