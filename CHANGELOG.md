@@ -9,6 +9,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+#### Red-team round 2 — resource exhaustion (R14–R16)
+
+Round 1 covered credentials, binds and the S1 packet path. Round 2 asks what an
+attacker who can reach a port can make the node *spend*: a diode is a
+single-purpose appliance, so every unbounded resource is a denial of service
+against the data path itself.
+
+- **R14 — S1 TCP handlers had no idle timeout.** A connection that never sent
+  data still held one of the handler supervisor's 100 slots; 100 silent sockets
+  blocked every further PLC connection permanently. Each handler now arms an
+  idle timer (`S1_IDLE_TIMEOUT_MS`, default 60s) that is cancelled and re-armed
+  on every received chunk, so an in-use connection is never closed and a silent
+  one always is. The attack test covers both directions.
+- **R15 — S2 ingress was unbounded.** Every datagram spawned a task and wrote a
+  file; the only limit was the task supervisor's 200 children, which bounds
+  concurrency rather than throughput, so a sender could fill the storage volume.
+  The listener now applies a global token bucket
+  (`S2_MAX_PACKETS_PER_SECOND`, default 1000/s — the only peer is the S1
+  appliance, so there is no per-source accounting to do) and a payload cap
+  (`S2_MAX_PAYLOAD_BYTES`) before dispatch, counting drops as
+  `rejection_reasons["s2_rate_limit"]` / `["payload_too_large"]`. A configured
+  limit of 0 refuses everything rather than admitting everything.
+- **R16 — `GET /api/health` forked `df` and `uptime` per request.**
+  Unauthenticated, uncached, so a monitoring loop at a few requests per second
+  spawned processes continuously on the box that has to keep the data path
+  alive. Health samples are now reused for `HEALTH_CACHE_TTL_MS` (default 1s,
+  `0` disables), bounding probe cost by time instead of by request rate; the
+  test cache is disabled in `config/test.exs` so tests still observe fresh
+  state, and `HealthAPI.reset_health_cache/0` exists for callers and tests.
+
 #### Credible control actions and a green quality gate
 
 - **Control actions were a no-op on the shipped image.** The release stage has no

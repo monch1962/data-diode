@@ -20,7 +20,7 @@ defmodule DataDiode.MultiProtocolIngressTest do
     {:ok, s2_pid} = S2Listener.start_link(name: :s2_multi_isolated)
 
     # Get the S2 port
-    socket_s2 = :sys.get_state(s2_pid)
+    socket_s2 = :sys.get_state(s2_pid).socket
     {:ok, {_, s2_port}} = :inet.sockname(socket_s2)
 
     # 3. Setup local Encapsulator pointed at S2

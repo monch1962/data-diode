@@ -21,7 +21,7 @@ defmodule DataDiode.S1.TCPHandlerTest do
     {:ok, _client} = :gen_tcp.connect(~c"127.0.0.1", port, [])
     {:ok, server_socket} = :gen_tcp.accept(listen)
 
-    state = %{socket: server_socket, src_ip: "1.2.3.4"}
+    state = %{socket: server_socket, src_ip: "1.2.3.4", idle_timeout_ms: 0, idle_timer: nil}
     assert :ok == TCPHandler.terminate(:normal, state)
 
     :gen_tcp.close(listen)
@@ -41,6 +41,11 @@ defmodule DataDiode.S1.TCPHandlerTest do
     # We can use the GenServer state structure directly for handle_info
     # We need to manually setopts active: :once because our code does that.
     # Actually, the code does it in init and handle_info.
+
+    # Disable the idle timeout so this test can assert the state is otherwise
+    # untouched; the timeout itself is covered by AttackRound2Test.
+    Application.put_env(:data_diode, :s1_idle_timeout_ms, 0)
+    on_exit(fn -> Application.delete_env(:data_diode, :s1_idle_timeout_ms) end)
 
     # Test Init
     assert {:ok, state} = TCPHandler.init(server_socket)
@@ -73,7 +78,13 @@ defmodule DataDiode.S1.TCPHandlerTest do
     {:ok, client} = :gen_tcp.connect(~c"127.0.0.1", port, [:binary, active: false])
     {:ok, server_socket} = :gen_tcp.accept(listen)
 
-    state = %{socket: server_socket, src_ip: "1.2.3.4", src_port: 80}
+    state = %{
+      socket: server_socket,
+      src_ip: "1.2.3.4",
+      src_port: 80,
+      idle_timeout_ms: 0,
+      idle_timer: nil
+    }
 
     # Create a packet larger than 1MB
     big_data = :crypto.strong_rand_bytes(1_048_576 + 1)
@@ -87,22 +98,36 @@ defmodule DataDiode.S1.TCPHandlerTest do
   end
 
   test "handle_info :unknown logs and continues" do
-    state = %{socket: :dummy, src_ip: "1", src_port: 2}
+    state = %{socket: :dummy, src_ip: "1", src_port: 2, idle_timeout_ms: 0, idle_timer: nil}
     assert {:noreply, ^state} = TCPHandler.handle_info(:unknown, state)
   end
 
   test "handle_info :accept_loop catch-all" do
-    state = %{socket: :dummy, src_ip: "1", src_port: 2}
+    state = %{socket: :dummy, src_ip: "1", src_port: 2, idle_timeout_ms: 0, idle_timer: nil}
     assert {:noreply, ^state} = TCPHandler.handle_info(:accept_loop, state)
   end
 
   test "handle_info :tcp_closed returns stop" do
-    state = %{socket: :dummy, src_ip: "1.2.3.4", src_port: 80}
+    state = %{
+      socket: :dummy,
+      src_ip: "1.2.3.4",
+      src_port: 80,
+      idle_timeout_ms: 0,
+      idle_timer: nil
+    }
+
     assert {:stop, :normal, ^state} = TCPHandler.handle_info({:tcp_closed, :dummy}, state)
   end
 
   test "handle_info :tcp_error stops the process" do
-    state = %{socket: :dummy_socket, src_ip: "1.2.3.4", src_port: 80}
+    state = %{
+      socket: :dummy_socket,
+      src_ip: "1.2.3.4",
+      src_port: 80,
+      idle_timeout_ms: 0,
+      idle_timer: nil
+    }
+
     msg = {:tcp_error, :dummy_socket, :econnreset}
     assert {:stop, :shutdown, state} == TCPHandler.handle_info(msg, state)
   end

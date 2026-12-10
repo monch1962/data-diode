@@ -57,9 +57,9 @@ defmodule DataDiode.S2.ListenerTest do
   test "init returns local socket on success" do
     # Using ephemeral port 0
     Application.put_env(:data_diode, :s2_port, 0)
-    assert {:ok, socket} = Listener.init(:ok)
-    assert is_port(socket)
-    :gen_udp.close(socket)
+    assert {:ok, state} = Listener.init(:ok)
+    assert is_port(state.socket)
+    :gen_udp.close(state.socket)
   end
 
   test "saturation test: handles many rapid UDP packets" do
@@ -71,7 +71,7 @@ defmodule DataDiode.S2.ListenerTest do
     {:ok, pid} = Listener.start_link(name: :s2_saturation_test_unique)
 
     # Get port
-    socket = :sys.get_state(pid)
+    socket = :sys.get_state(pid).socket
     {:ok, port} = :inet.port(socket)
 
     # Send 100 packets rapidly
@@ -92,8 +92,17 @@ defmodule DataDiode.S2.ListenerTest do
   end
 
   test "handle_info :udp_closed stops the process" do
-    assert {:stop, :udp_closed, :dummy_socket} ==
-             Listener.handle_info({:udp_closed, :dummy_socket}, :dummy_state)
+    assert {:stop, :udp_closed, %Listener{socket: :dummy_socket}} =
+             Listener.handle_info(
+               {:udp_closed, :dummy_socket},
+               %Listener{
+                 socket: :dummy_socket,
+                 limit: 1,
+                 tokens: 1,
+                 last_refill_ms: 0,
+                 max_payload_bytes: 1
+               }
+             )
   end
 
   test "integration: UDP listener accepts packet and processes it" do
@@ -104,7 +113,7 @@ defmodule DataDiode.S2.ListenerTest do
     {:ok, pid} = Listener.start_link(name: :s2_test_listener)
 
     # Get the port
-    socket = :sys.get_state(pid)
+    socket = :sys.get_state(pid).socket
     {:ok, port} = :inet.port(socket)
 
     # Send a packet
@@ -131,7 +140,7 @@ defmodule DataDiode.S2.ListenerTest do
     {:ok, pid} = Listener.start_link(name: :s2_fresh_mock_test)
 
     # Get port
-    socket = :sys.get_state(pid)
+    socket = :sys.get_state(pid).socket
     {:ok, port} = :inet.port(socket)
 
     ip_header = <<127, 0, 0, 1>>

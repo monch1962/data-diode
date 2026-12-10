@@ -33,7 +33,7 @@ defmodule DataDiode.S1.UDPListenerTest do
     {:ok, s2_pid} = Listener.start_link(name: :s2_test_instance)
 
     # Get the S2 port
-    socket_s2 = :sys.get_state(s2_pid)
+    socket_s2 = :sys.get_state(s2_pid).socket
     {:ok, {_, s2_port}} = :inet.sockname(socket_s2)
 
     # 2. Start a local Encapsulator pointed at our isolated S2

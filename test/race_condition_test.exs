@@ -22,7 +22,7 @@ defmodule DataDiode.RaceConditionTest do
   test "S2.Listener task exhaustion is now visible" do
     # 1. Start a real listener with a unique name
     {:ok, pid} = Listener.start_link(name: :s2_exhaustion_test_v2)
-    socket = :sys.get_state(pid)
+    socket = :sys.get_state(pid).socket
     {:ok, port} = :inet.port(socket)
 
     # 2. Fill up the Task Supervisor

@@ -7,3 +7,7 @@ config :data_diode,
   s2_port: 0
 
 config :logger, level: :debug
+
+# The health endpoint caches its (process-spawning) sample in production. Tests
+# turn the cache off so each request observes the state the test just set up.
+config :data_diode, health_cache_ttl_ms: 0

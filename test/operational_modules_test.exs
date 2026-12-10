@@ -77,7 +77,7 @@ defmodule DataDiode.OperationalModulesTest do
     {:ok, s} = :gen_tcp.accept(l)
 
     # Activation success (with peername)
-    state = %{socket: s, src_ip: "unknown", src_port: 0}
+    state = %{socket: s, src_ip: "unknown", src_port: 0, idle_timeout_ms: 0, idle_timer: nil}
     {:noreply, state2} = TCPHandler.handle_info(:activate, state)
     assert state2.src_ip == "127.0.0.1"
 
@@ -125,7 +125,7 @@ defmodule DataDiode.OperationalModulesTest do
     S2Listener.handle_info({:udp_passive, u_sock}, u_sock)
     S2Listener.handle_info({:udp_closed, u_sock}, u_sock)
     S2Listener.udp_options()
-    :gen_udp.close(u_sock)
+    :gen_udp.close(u_sock.socket)
 
     # --- 5. DiskCleaner & Decapsulator ---
     DiskCleaner.handle_info(:cleanup, %{})

@@ -65,13 +65,21 @@ defmodule DataDiode.LongTermRobustnessTest do
     {:ok, c3} = :gen_tcp.connect({127, 0, 0, 1}, port, [:binary, active: false])
     {:ok, s3} = :gen_tcp.accept(l)
     {:ok, pid3} = TCPHandler.start_link(s3)
-    {:noreply, _} = TCPHandler.handle_info(:accept_loop, %{socket: s3, src_ip: "127.0.0.1"})
+
+    {:noreply, _} =
+      TCPHandler.handle_info(:accept_loop, %{
+        socket: s3,
+        src_ip: "127.0.0.1",
+        idle_timeout_ms: 0,
+        idle_timer: nil
+      })
 
     # Coverage for activation failure (peername error)
     :gen_tcp.close(s3)
 
     capture_log(fn ->
-      {:stop, :normal, _} = TCPHandler.handle_info(:activate, %{socket: s3})
+      {:stop, :normal, _} =
+        TCPHandler.handle_info(:activate, %{socket: s3, idle_timeout_ms: 0, idle_timer: nil})
     end) =~ "S1: Client disconnected before activation"
 
     :gen_tcp.close(c3)
@@ -99,19 +107,28 @@ defmodule DataDiode.LongTermRobustnessTest do
   test "S2.Listener exhaustive branch coverage" do
     mock_socket = :gen_udp.open(0) |> elem(1)
 
+    state = %S2Listener{
+      socket: mock_socket,
+      limit: 10,
+      tokens: 10,
+      last_refill_ms: 0,
+      max_payload_bytes: 1024
+    }
+
     # Fatal UDP error
     capture_log(fn ->
-      {:stop, :ebadf, ^mock_socket} =
-        S2Listener.handle_info({:udp_error, mock_socket, :ebadf}, mock_socket)
+      {:stop, :ebadf, %S2Listener{socket: ^mock_socket}} =
+        S2Listener.handle_info({:udp_error, mock_socket, :ebadf}, state)
     end) =~ "S2: UDP socket error: :ebadf"
 
     # Unexpected msg
     capture_log(fn ->
-      S2Listener.handle_info(:unknown, mock_socket)
+      S2Listener.handle_info(:unknown, state)
     end) =~ "S2: Received unexpected message: :unknown"
 
     # Passive re-arm
-    {:noreply, ^mock_socket} = S2Listener.handle_info({:udp_passive, mock_socket}, mock_socket)
+    {:noreply, %S2Listener{socket: ^mock_socket}} =
+      S2Listener.handle_info({:udp_passive, mock_socket}, state)
 
     :gen_udp.close(mock_socket)
   end

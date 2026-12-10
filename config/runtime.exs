@@ -157,6 +157,24 @@ config :data_diode,
   heartbeat_interval: 120_000,
   heartbeat_timeout_ms: 360_000
 
+# Ingress and monitoring bounds. Set only when the operator overrides them, so
+# the test environment keeps the values in config/test.exs.
+if v = System.get_env("S1_IDLE_TIMEOUT_MS") do
+  config :data_diode, s1_idle_timeout_ms: String.to_integer(v)
+end
+
+if v = System.get_env("S2_MAX_PACKETS_PER_SECOND") do
+  config :data_diode, s2_max_packets_per_second: String.to_integer(v)
+end
+
+if v = System.get_env("S2_MAX_PAYLOAD_BYTES") do
+  config :data_diode, s2_max_payload_bytes: String.to_integer(v)
+end
+
+if v = System.get_env("HEALTH_CACHE_TTL_MS") do
+  config :data_diode, health_cache_ttl_ms: String.to_integer(v)
+end
+
 # API configuration
 # Generate a secure token with: openssl rand -hex 32
 #

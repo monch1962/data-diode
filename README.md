@@ -239,6 +239,10 @@ The application is configured via environment variables. For OT deployments (e.g
 | `ALLOWED_PROTOCOLS` | Protocol Whitelist | `ANY` | `MODBUS,MQTT` |
 | `MAX_PACKETS_PER_SEC` | Rate Limit | 1000 | 500 |
 | `DISK_CLEANUP_BATCH_SIZE` | Files to Delete Per Cleanup | 100 | 50 |
+| `S1_IDLE_TIMEOUT_MS` | Idle S1 TCP Connection Timeout (ms) | 60000 | 30000 |
+| `S2_MAX_PACKETS_PER_SECOND` | S2 Ingress Packet Limit | 1000 | 500 |
+| `S2_MAX_PAYLOAD_BYTES` | S2 Payload Size Cap | 65507 | 8192 |
+| `HEALTH_CACHE_TTL_MS` | Health Sample Reuse (ms, 0 disables) | 1000 | 0 |
 
 ### Harsh Environment Configuration
 
@@ -304,6 +308,9 @@ them. Verified by `test/attack_round1_test.exs`.
 | **R9** | `get_state` re-entered its own GenServer when `thermal_state` was nil (`process attempted to call itself`), crashing the monitor and taking the health endpoint with it | Thermal state is passed explicitly through the evaluation path; no server call from inside a handler |
 | **R10** | `config/runtime.exs` shipped a literal default token committed to the repo — a published credential for the control endpoint | No default; `HEALTH_API_TOKEN` is read with no fallback, and a config-guard test fails if one is reintroduced |
 | **R11** | Control actions answered `200` while running a binary the image does not ship (`shutdown` is absent from alpine's busybox), so restart/shutdown silently did nothing and the request process crashed on `:enoent` | `DataDiode.SystemControl` resolves the first command the host actually has (`shutdown -r/-h +1`, else `reboot`/`poweroff`/`halt`), refuses unknown actions instead of defaulting to a power command, and runs it through a non-raising `run_command/2`. Endpoints answer `503 control_unavailable` only when nothing resolves |
+| **R14** | S1 TCP handlers had no idle timeout: 100 silent connections filled the handler supervisor (`max_children: 100`) and every further PLC connection was refused, indefinitely | Each handler arms an idle timer (`S1_IDLE_TIMEOUT_MS`, default 60s) that is cancelled and re-armed on every received chunk, so an in-use connection is never closed and a silent one is always closed |
+| **R15** | S2 ingress was unbounded: every datagram spawned a task and wrote a file, so a sender filled the storage volume (the only limit was the task supervisor's 200 children) | Listener applies a global token bucket (`S2_MAX_PACKETS_PER_SECOND`, default 1000/s) and a payload cap (`S2_MAX_PAYLOAD_BYTES`) before dispatch, counting drops in `rejection_reasons` (`s2_rate_limit`, `payload_too_large`) |
+| **R16** | `GET /api/health` forked `df` and `uptime` on every request with no authentication and no cache — a few rps of monitoring meant continuous process spawning on the box running the data path | Health samples are reused for `HEALTH_CACHE_TTL_MS` (default 1s; `0` disables), bounding probe cost by time rather than by request rate |
 
 ### Running Security Tests
 

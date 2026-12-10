@@ -14,7 +14,9 @@ defmodule DataDiode.S1.TCPHandlerExtraTest do
     state = %{
       socket: server_sock,
       src_ip: "127.0.0.1",
-      src_port: 12_345
+      src_port: 12_345,
+      idle_timeout_ms: 0,
+      idle_timer: nil
     }
 
     on_exit(fn ->

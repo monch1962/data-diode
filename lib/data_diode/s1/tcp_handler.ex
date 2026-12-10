@@ -6,10 +6,14 @@ defmodule DataDiode.S1.TCPHandler do
   use GenServer, restart: :temporary
   require Logger
 
+  alias DataDiode.ConfigHelpers
+
   @type state :: %{
           socket: :gen_tcp.socket(),
           src_ip: String.t(),
-          src_port: non_neg_integer()
+          src_port: non_neg_integer(),
+          idle_timeout_ms: non_neg_integer(),
+          idle_timer: reference() | nil
         }
 
   # 1MB
@@ -19,8 +23,10 @@ defmodule DataDiode.S1.TCPHandler do
   # API
   # --------------------------------------------------------------------------
 
-  @spec start_link(:gen_tcp.socket()) :: GenServer.on_start()
-  def start_link(args) do
+  @spec start_link(:gen_tcp.socket() | {:gen_tcp.socket(), keyword()}) :: GenServer.on_start()
+  def start_link(socket) when is_port(socket), do: start_link({socket, []})
+
+  def start_link({_socket, _opts} = args) do
     GenServer.start_link(__MODULE__, args)
   end
 
@@ -29,11 +35,22 @@ defmodule DataDiode.S1.TCPHandler do
   # --------------------------------------------------------------------------
 
   @impl true
-  @spec init(:gen_tcp.socket()) :: {:ok, state()}
-  def init(socket) do
+  @spec init(:gen_tcp.socket() | {:gen_tcp.socket(), keyword()}) :: {:ok, state()}
+  def init(socket) when is_port(socket), do: init({socket, []})
+
+  def init({socket, opts}) do
+    idle_timeout_ms = Keyword.get(opts, :idle_timeout_ms, ConfigHelpers.s1_idle_timeout_ms())
     # Start in passive mode, then activate.
     send(self(), :activate)
-    {:ok, %{socket: socket, src_ip: "unknown", src_port: 0}}
+
+    {:ok,
+     %{
+       socket: socket,
+       src_ip: "unknown",
+       src_port: 0,
+       idle_timeout_ms: idle_timeout_ms,
+       idle_timer: nil
+     }}
   end
 
   @impl true
@@ -48,7 +65,7 @@ defmodule DataDiode.S1.TCPHandler do
 
     case :inet.setopts(socket, active: :once) do
       :ok ->
-        {:noreply, %{state | src_ip: src_ip, src_port: src_port}}
+        {:noreply, %{state | src_ip: src_ip, src_port: src_port, idle_timer: arm(state)}}
 
       {:error, reason} ->
         Logger.info("S1: Failed to activate handler: #{inspect(reason)}")
@@ -77,7 +94,23 @@ defmodule DataDiode.S1.TCPHandler do
     end
 
     :inet.setopts(socket, active: :once)
-    {:noreply, state}
+    # Data arrived, so the connection is in use: restart the idle clock.
+    {:noreply, %{state | idle_timer: arm(state)}}
+  end
+
+  # A connection that sends nothing still holds one of the supervisor's handler
+  # slots (max_children: 100). Without this timer a handful of silent sockets
+  # takes the diode's ingress offline permanently.
+  @impl true
+  @spec handle_info(:idle_timeout, state()) :: {:stop, :normal, state()}
+  def handle_info(:idle_timeout, state) do
+    Logger.info(
+      "S1: Closing idle connection from #{state.src_ip}:#{state.src_port} " <>
+        "after #{state.idle_timeout_ms}ms without data"
+    )
+
+    :gen_tcp.close(state.socket)
+    {:stop, :normal, %{state | idle_timer: nil}}
   end
 
   @impl true
@@ -138,5 +171,17 @@ defmodule DataDiode.S1.TCPHandler do
 
   defp encapsulator do
     Application.get_env(:data_diode, :encapsulator, DataDiode.S1.Encapsulator)
+  end
+
+  # (Re)arms the idle timer, cancelling the previous one. A zero or negative
+  # timeout disables the watchdog, which is why the guard is explicit.
+  defp arm(%{idle_timer: timer, idle_timeout_ms: timeout}) do
+    if is_reference(timer), do: Process.cancel_timer(timer)
+
+    if is_integer(timeout) and timeout > 0 do
+      Process.send_after(self(), :idle_timeout, timeout)
+    else
+      nil
+    end
   end
 end

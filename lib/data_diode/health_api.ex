@@ -140,8 +140,40 @@ defmodule DataDiode.HealthAPI do
 
   # Health aggregation
 
+  # The health sample forks `df` and `uptime` (and stats the data directory), and
+  # the endpoint is unauthenticated - a monitoring loop at a few requests per
+  # second would spawn processes continuously on the box that has to keep the
+  # data path alive. Samples are therefore reused for `:health_cache_ttl_ms`
+  # (default 1s, `0` disables) so the cost is bounded by time, not by whoever is
+  # polling.
+  @health_cache_key {__MODULE__, :health_cache}
+
+  @doc """
+  Discards the cached health sample. Used by tests and after a control action.
+  """
+  @spec reset_health_cache() :: :ok
+  def reset_health_cache do
+    :persistent_term.erase(@health_cache_key)
+    :ok
+  end
+
   @spec get_comprehensive_health() :: health_status()
   defp get_comprehensive_health do
+    ttl = health_cache_ttl_ms()
+    now = System.monotonic_time(:millisecond)
+
+    case :persistent_term.get(@health_cache_key, nil) do
+      {sampled_at, health} when ttl > 0 and now - sampled_at < ttl ->
+        health
+
+      _ ->
+        health = build_comprehensive_health()
+        :persistent_term.put(@health_cache_key, {now, health})
+        health
+    end
+  end
+
+  defp build_comprehensive_health do
     %{
       timestamp: DateTime.utc_now() |> DateTime.to_iso8601(),
       uptime_seconds: get_uptime_seconds(),

@@ -89,4 +89,49 @@ defmodule DataDiode.ConfigHelpers do
   def disk_cleanup_batch_size do
     Application.get_env(:data_diode, :disk_cleanup_batch_size, 100)
   end
+
+  @doc """
+  Idle timeout for an S1 TCP connection, in milliseconds.
+
+  A client that opens a connection and never sends data holds a handler slot
+  (the DynamicSupervisor caps them at 100); without a timeout a few silent
+  sockets take the diode's ingress offline for good.
+  """
+  @spec s1_idle_timeout_ms() :: pos_integer()
+  def s1_idle_timeout_ms do
+    Application.get_env(:data_diode, :s1_idle_timeout_ms, 60_000)
+  end
+
+  @doc """
+  Maximum S2 ingress packets per second, refilled as a token bucket.
+
+  S2 has no per-peer accounting (the peer is the S1 appliance), so this is a
+  single global bucket: it bounds how much work — a task spawn and a file write —
+  a sender can buy per second.
+  """
+  @spec s2_max_packets_per_second() :: non_neg_integer()
+  def s2_max_packets_per_second do
+    Application.get_env(:data_diode, :s2_max_packets_per_second, 1_000)
+  end
+
+  @doc """
+  Maximum S2 payload in bytes, applied before the packet is dispatched.
+  """
+  @spec s2_max_payload_bytes() :: pos_integer()
+  def s2_max_payload_bytes do
+    Application.get_env(:data_diode, :s2_max_payload_bytes, 65_507)
+  end
+
+  @doc """
+  How long a `/api/health` sample is reused, in milliseconds.
+
+  The endpoint forks `df` and `uptime` per request and is unauthenticated; a
+  monitoring loop at a few requests per second would spawn processes
+  continuously. `0` disables the cache (tests do this so they observe fresh
+  state).
+  """
+  @spec health_cache_ttl_ms() :: non_neg_integer()
+  def health_cache_ttl_ms do
+    Application.get_env(:data_diode, :health_cache_ttl_ms, 1_000)
+  end
 end
