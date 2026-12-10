@@ -175,8 +175,8 @@ To bypass pre-commit hooks (use sparingly): `git commit --no-verify`
 
 ### Prerequisites
 
-- Elixir (1.10+)
-- Erlang/OTP (21+)
+- Elixir (1.18+)
+- Erlang/OTP (27+)
 - (Optional) Node.js/npm for markdown linting
 
 ### Quick Setup (Recommended)
@@ -250,7 +250,8 @@ Additional environment variables for harsh environment monitoring:
 | `THERMAL_ZONE_PATH` | Thermal sensor path | `/sys/class/thermal/thermal_zone0/temp` |
 | `POWER_SUPPLY_PATH` | Power supply directory | `/sys/class/power_supply` |
 | `ENABLE_EMERGENCY_SHUTDOWN` | Allow emergency shutdown | `false` (for safety) |
-| `HEALTH_API_TOKEN` | API authentication token | (generate with openssl) |
+| `HEALTH_API_TOKEN` | API authentication token — **required** for the control endpoints | none (control endpoints refuse requests) |
+| `HEALTH_API_BIND` | Health API bind address | `127.0.0.1` (loopback only) |
 | `S1_INTERFACE` | S1 network interface name | `eth0` |
 | `S2_INTERFACE` | S2 network interface name | `eth1` |
 
@@ -283,6 +284,25 @@ This project implements specific defenses against common OT/ICS attack vectors, 
 | **T1565.002** | Impact | Data Manipulation (Transmitted) | **CRC32 Integrity Check**:<br>Packets with invalid checksums are dropped and logged. | `MITRE T1565: Data Manipulation` |
 | **T1496** | Impact | Resource Hijacking (Disk Fill) | **Atomic Writes & Accounting**:<br>Graceful handling of ENOSPC (Disk Full) errors; random tokens prevent overwrite. | `Disk Full Resilience` (NegativeTest) |
 | **T0837** | Impact | Loss of Availability (Thermal) | **Thermal Watchdog**:<br>Hardware watchdog stops pulsing if CPU temp > 80°C, forcing safety reboot. | `Thermal Cutoff` (NegativeTest) |
+
+### Red-Team Round 1 (R1–R10)
+
+Independent adversarial review of the two remotely reachable surfaces — the
+health/control API and the S1 ingress path — plus the state machines behind
+them. Verified by `test/attack_round1_test.exs`.
+
+| ID | Vector | Defense |
+| :--- | :--- | :--- |
+| **R1** | Control endpoints fail open when no token is configured (`nil` means "allow all"), so anyone reaching the port can trigger a restart or power-off | Fail closed: no token means `403`; unauthenticated control is an explicit `health_api_allow_unauthenticated_control: true` opt-in for local work only |
+| **R2** | Token compared with `==`, leaking how much matched (byte-at-a-time recovery) and raising on a length mismatch | `Plug.Crypto.secure_compare/2`, any length, no exceptions |
+| **R3** | Health API bound to all interfaces (`port: 4000` with no `ip:`), exposing control to the untrusted side | Loopback by default; `HEALTH_API_BIND` is an explicit override |
+| **R4** | `/api/health` raised on any missing binary (`{out, 0} = System.cmd("uptime"\|"df")`), returning 500 on the very image shipped (the alpine release stage has no `procps`) | Probe failures become `"unknown"`/`{error: ...}` in the payload; the endpoint always answers 200 with the failing probe named |
+| **R5** | Ingress payloads up to 1 MB were checksummed and framed into a UDP datagram that cannot be delivered, burning the single encapsulator process and one log line per packet | Payload bounded to 65 497 bytes before DPI/CRC; oversized packets are dropped and counted (`payload_too_large`) |
+| **R6** | Two INFO log lines per packet: thousands of writes per second to the SD card, the first component to fail in the field | Per-packet success logging moved to `debug`; warnings on the packet path are sampled 1-in-100 |
+| **R7** | `Process.sleep` retry loop inside the encapsulator GenServer: a down S2 stalled every S1 connection for the backoff | One send attempt, no sleeping; failures are counted and sampled — UDP is lossy by design |
+| **R8** | Per-IP limiter map grew with every new source address (spoofable on UDP ingress) and each address got a fresh window | Table capped (10 000) with oldest-window eviction in batches; the global bucket remains the hard ceiling |
+| **R9** | `get_state` re-entered its own GenServer when `thermal_state` was nil (`process attempted to call itself`), crashing the monitor and taking the health endpoint with it | Thermal state is passed explicitly through the evaluation path; no server call from inside a handler |
+| **R10** | `config/runtime.exs` shipped a literal default token committed to the repo — a published credential for the control endpoint | No default; `HEALTH_API_TOKEN` is read with no fallback, and a config-guard test fails if one is reintroduced |
 
 ### Running Security Tests
 
@@ -422,7 +442,16 @@ The `DataDiode.HealthAPI` module provides HTTP endpoints for remote monitoring (
 - **Storage**: `GET /api/storage` - Disk usage and file statistics
 - **Control**: `POST /api/restart` or `/api/shutdown` - Authenticated remote control
 
-**Authentication**: Requires `HEALTH_API_TOKEN` environment variable for control endpoints.
+**Authentication**: control endpoints require `HEALTH_API_TOKEN`. There is no
+default token: a published fallback would be a credential every deployment
+shares. With no token configured the control endpoints answer `403` and startup
+logs a warning, so a missing token fails closed rather than open. Read-only
+endpoints (`/api/health`, `/api/metrics`, ...) stay open.
+
+**Binding**: the API listens on `127.0.0.1:4000` by default — a data diode's
+monitoring port must not be reachable from the untrusted side. Set
+`HEALTH_API_BIND=0.0.0.0` only when the network in front of it is trusted and the
+token is set.
 
 ### Deployment Script
 

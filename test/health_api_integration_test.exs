@@ -372,15 +372,16 @@ defmodule DataDiode.HealthAPIIntegrationTest do
       assert log =~ "Graceful shutdown requested"
     end
 
-    test "allows requests when no token is configured" do
+    test "refuses requests when no token is configured" do
+      # This previously asserted 200: an unconfigured token meant "no auth", so
+      # anyone who could reach the port could restart or shut the node down.
       Application.delete_env(:data_diode, :health_api_auth_token)
 
       conn =
         conn(:post, "/api/restart")
         |> DataDiode.HealthAPI.call(@opts)
 
-      # Should be allowed when no token is configured
-      assert conn.status == 200
+      assert conn.status == 403
     end
   end
 

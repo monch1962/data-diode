@@ -20,6 +20,11 @@ defmodule DataDiode.S1.Encapsulator do
   # Default, but will be overridden by env var
   @s2_udp_port 42_001
 
+  # Largest UDP payload a host is obliged to accept, minus our 10-byte framing
+  # (4-byte IP, 2-byte port, 4-byte CRC). Anything larger cannot be delivered,
+  # so it must be refused before it costs checksum CPU and a log line.
+  @max_udp_payload 65_507 - 10
+
   # --------------------------------------------------------------------------
   # API
   # --------------------------------------------------------------------------
@@ -96,48 +101,71 @@ defmodule DataDiode.S1.Encapsulator do
   def handle_cast({:send, src_ip, src_port, payload}, state) do
     state = refill_tokens(state)
 
-    cond do
-      # Check per-IP rate limit first
-      per_ip_rate_limit_exceeded?(src_ip) ->
-        DataDiode.Metrics.inc_errors("per_ip_rate_limit")
-        Logger.warning("S1 Encapsulator: Per-IP rate limit exceeded for #{src_ip}")
-        {:noreply, state}
+    state =
+      cond do
+        # Check per-IP rate limit first
+        per_ip_rate_limit_exceeded?(src_ip) ->
+          reject(state, "per_ip_rate_limit", "Per-IP rate limit exceeded for #{src_ip}.")
 
-      # Then check global token bucket rate limit
-      state.tokens <= 0 ->
-        DataDiode.Metrics.inc_errors("global_rate_limit")
+        # Then check global token bucket rate limit
+        state.tokens <= 0 ->
+          reject(state, "global_rate_limit", "Global rate limit exceeded, dropping packets.")
 
-        if rem(System.unique_integer([:positive]), 100) == 0 do
-          Logger.warning("S1 Encapsulator: Global rate limit exceeded, dropping packets.")
-        end
+        not protocol_allowed?(payload) ->
+          state
+          |> reject("protocol_not_allowed", "Protocol guard blocked packet from #{src_ip}.")
+          |> Map.update!(:tokens, &(&1 - 1))
 
-        {:noreply, state}
+        true ->
+          state
+          |> forward(src_ip, src_port, payload)
+          |> Map.update!(:tokens, &(&1 - 1))
+      end
 
-      not protocol_allowed?(payload) ->
-        DataDiode.Metrics.inc_errors("protocol_not_allowed")
-        Logger.warning("S1 Encapsulator: Protocol guard blocked packet from #{src_ip}.")
-        {:noreply, %{state | tokens: state.tokens - 1}}
+    {:noreply, state}
+  end
 
-      true ->
-        # 2. Convert IP
-        case ip_to_binary(src_ip) do
-          {:ok, ip_binary} ->
-            # 3. Construct packet with CRC32 checksum
-            header_payload =
-              <<ip_binary::binary-4, src_port::integer-unsigned-big-16, payload::binary>>
+  # Drops a packet: count it, and report at the sampled rate so a flood of drops
+  # cannot turn into a flood of log writes.
+  defp reject(state, metric, message) do
+    DataDiode.Metrics.inc_errors(metric)
+    maybe_log_warning("S1 Encapsulator: " <> message)
+    state
+  end
 
-            checksum = :erlang.crc32(header_payload)
-            final_packet = <<header_payload::binary, checksum::integer-unsigned-big-32>>
+  # Fabricates the packet first: bounding the payload here means an attacker
+  # cannot make this single GenServer checksum megabytes and then have the
+  # datagram rejected by the kernel on every attempt.
+  defp forward(state, src_ip, src_port, payload) do
+    case build_packet(src_ip, src_port, payload) do
+      {:ok, packet} ->
+        send_packet(state, packet)
 
-            # 4. Send using existing socket
-            send_udp_packet(state.socket, state.dest_port, final_packet)
+      {:error, :payload_too_large} ->
+        reject(
+          state,
+          "payload_too_large",
+          "Dropped oversized payload (#{byte_size(payload)} bytes) from #{src_ip}"
+        )
 
-          {:error, :invalid_ip} ->
-            DataDiode.Metrics.inc_errors()
-            Logger.warning("S1 Encapsulator: Invalid IP #{src_ip}, dropping packet.")
-        end
+      {:error, :invalid_ip} ->
+        reject(state, "invalid_source_ip", "Invalid IP #{src_ip}, dropping packet.")
+    end
+  end
 
-        {:noreply, %{state | tokens: state.tokens - 1}}
+  defp send_packet(state, packet) do
+    sender = fn pkt ->
+      :gen_udp.send(state.socket, @s2_udp_target, state.dest_port, pkt)
+    end
+
+    case send_packet_with(sender, packet) do
+      :ok ->
+        DataDiode.Metrics.inc_packets()
+        log_packet_sent(byte_size(packet))
+        state
+
+      {:error, reason} ->
+        reject(state, "udp_send", "Failed to send packet: #{inspect(reason)}")
     end
   end
 
@@ -243,57 +271,48 @@ defmodule DataDiode.S1.Encapsulator do
     end
   end
 
-  defp send_udp_packet(socket, dest_port, packet) do
-    # Direct send with retry logic
-    Logger.info(
-      "S1 Encapsulator: Sending to port #{dest_port}, packet size: #{byte_size(packet)}"
-    )
+  @doc false
+  # Builds the framed packet `<<IP(4), Port(2), Payload, CRC32(4)>>`.
+  # Pure and public so the size bound can be tested without a socket.
+  @spec build_packet(String.t() | charlist(), :inet.port_number(), binary()) ::
+          {:ok, binary()} | {:error, :payload_too_large | :invalid_ip}
+  def build_packet(src_ip, src_port, payload)
+      when is_binary(payload) and is_integer(src_port) and src_port in 0..65_535 do
+    if byte_size(payload) > @max_udp_payload do
+      {:error, :payload_too_large}
+    else
+      with {:ok, ip_binary} <- ip_to_binary(src_ip) do
+        header_payload =
+          <<ip_binary::binary-4, src_port::integer-unsigned-big-16, payload::binary>>
 
-    result = send_with_retry(socket, dest_port, packet)
-
-    case result do
-      :ok ->
-        Logger.info("S1 Encapsulator: Successfully sent packet to port #{dest_port}")
-        DataDiode.Metrics.inc_packets()
-
-      {:error, reason} ->
-        Logger.error("S1 Encapsulator: Failed to send packet: #{inspect(reason)}")
-        DataDiode.Metrics.inc_errors()
-    end
-
-    :ok
-  end
-
-  # Retry logic for transient errors
-  defp send_with_retry(socket, dest_port, packet, retries \\ 3) do
-    Logger.debug(
-      "S1 Encapsulator: Sending UDP packet to #{:inet.ntoa(@s2_udp_target)}:#{dest_port}, size: #{byte_size(packet)}"
-    )
-
-    case :gen_udp.send(socket, @s2_udp_target, dest_port, packet) do
-      :ok ->
-        :ok
-
-      {:error, :eagain} when retries > 0 ->
-        # Transient error, retry with exponential backoff
-        backoff = calculate_backoff(retries)
-        Process.sleep(backoff)
-        send_with_retry(socket, dest_port, packet, retries - 1)
-
-      {:error, :econnrefused} when retries > 0 ->
-        # S2 might be restarting, retry with longer backoff
-        Process.sleep(100)
-        send_with_retry(socket, dest_port, packet, retries - 1)
-
-      {:error, reason} ->
-        # Permanent error, don't retry
-        {:error, reason}
+        checksum = :erlang.crc32(header_payload)
+        {:ok, <<header_payload::binary, checksum::integer-unsigned-big-32>>}
+      end
     end
   end
 
-  defp calculate_backoff(retries) do
-    # Exponential backoff: 10ms, 20ms, 40ms, 80ms...
-    trunc(:math.pow(2, 4 - retries) * 10)
+  @doc false
+  # Per-packet success logging belongs at debug level: at the default info level
+  # two lines per packet writes megabytes per minute to the SD card, which is the
+  # component that fails first on a field Raspberry Pi.
+  @spec log_packet_sent(non_neg_integer()) :: :ok
+  def log_packet_sent(size), do: Logger.debug("S1 Encapsulator: sent #{size} bytes")
+
+  @doc false
+  # One attempt, no sleeping. Retrying inside the GenServer blocks every other
+  # connection's packet for the duration of the backoff, so a down S2 stalls all
+  # of S1. UDP is lossy by design; a failed send is a dropped packet and a metric.
+  @spec send_packet_with((binary() -> :ok | {:error, term()}), binary()) ::
+          :ok | {:error, term()}
+  def send_packet_with(sender, packet) when is_function(sender, 1) do
+    sender.(packet)
+  end
+
+  # Warnings on the packet path are sampled: a flood must not become a log flood.
+  defp maybe_log_warning(message) do
+    if rem(System.unique_integer([:positive]), 100) == 0 do
+      Logger.warning(message)
+    end
   end
 
   # Per-IP rate limiting helper

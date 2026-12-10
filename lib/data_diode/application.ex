@@ -11,6 +11,10 @@ defmodule DataDiode.Application do
   - Power management for UPS integration
   """
   use Application
+  require Logger
+
+  # Compile-time environment (Mix is unavailable inside a release).
+  @env Mix.env()
 
   @impl true
   @spec start(Application.start_type(), [term()]) :: {:ok, pid()}
@@ -102,11 +106,24 @@ defmodule DataDiode.Application do
       {DataDiode.Watchdog, []}
     ]
 
-    # Add Health API only in production to avoid port conflicts during tests
+    # Add Health API only in production to avoid port conflicts during tests.
+    # Mix is not bundled in a release, so the environment has to be resolved at
+    # compile time: calling Mix.env/0 here crashed the release at boot.
     children =
-      if Mix.env() == :prod do
+      if @env == :prod do
+        if is_nil(Application.get_env(:data_diode, :health_api_auth_token)) do
+          Logger.warning(
+            "HealthAPI: no HEALTH_API_TOKEN configured — POST /api/restart and /api/shutdown are disabled"
+          )
+        end
+
         children ++
-          [{Plug.Cowboy, scheme: :http, plug: DataDiode.HealthAPI, options: [port: 4000]}]
+          [
+            {Plug.Cowboy,
+             scheme: :http,
+             plug: DataDiode.HealthAPI,
+             options: DataDiode.HealthAPI.cowboy_options()}
+          ]
       else
         children
       end

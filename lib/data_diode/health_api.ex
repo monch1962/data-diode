@@ -88,31 +88,47 @@ defmodule DataDiode.HealthAPI do
 
   # Restart endpoint (requires authentication)
   post "/api/restart" do
-    if authenticate_request(conn) do
-      trigger_graceful_restart()
-      send_json(conn, 200, %{status: "restarting", message: "System will restart in 10 seconds"})
-    else
-      send_json(conn, 403, %{
-        error: "unauthorized",
-        message: "Invalid or missing authentication token"
-      })
+    cond do
+      not authenticate_request(conn) ->
+        send_json(conn, 403, %{
+          error: "unauthorized",
+          message: "Invalid or missing authentication token"
+        })
+
+      not control_command_available?() ->
+        send_json(conn, 503, %{
+          error: "control_unavailable",
+          message: "No shutdown binary on this host; the restart would be a no-op"
+        })
+
+      true ->
+        trigger_graceful_restart()
+        send_json(conn, 200, %{status: "restarting", message: "System will restart in 10 seconds"})
     end
   end
 
   # Shutdown endpoint (requires authentication)
   post "/api/shutdown" do
-    if authenticate_request(conn) do
-      trigger_graceful_shutdown()
+    cond do
+      not authenticate_request(conn) ->
+        send_json(conn, 403, %{
+          error: "unauthorized",
+          message: "Invalid or missing authentication token"
+        })
 
-      send_json(conn, 200, %{
-        status: "shutting_down",
-        message: "System will shutdown in 10 seconds"
-      })
-    else
-      send_json(conn, 403, %{
-        error: "unauthorized",
-        message: "Invalid or missing authentication token"
-      })
+      not control_command_available?() ->
+        send_json(conn, 503, %{
+          error: "control_unavailable",
+          message: "No shutdown binary on this host; the shutdown would be a no-op"
+        })
+
+      true ->
+        trigger_graceful_shutdown()
+
+        send_json(conn, 200, %{
+          status: "shutting_down",
+          message: "System will shutdown in 10 seconds"
+        })
     end
   end
 
@@ -141,8 +157,11 @@ defmodule DataDiode.HealthAPI do
     memory = DataDiode.MemoryGuard.get_memory_usage()
     vm_memory = DataDiode.MemoryGuard.get_vm_memory()
 
-    {load_output, 0} = System.cmd("uptime", [])
-    load_average = parse_uptime_load(load_output)
+    load_average =
+      case safe_cmd("uptime", []) do
+        {:ok, output} -> parse_uptime_load(output)
+        {:error, _} -> %{one_minute: "unknown", five_minute: "unknown", fifteen_minute: "unknown"}
+      end
 
     %{
       cpu_usage: get_cpu_usage(),
@@ -212,12 +231,17 @@ defmodule DataDiode.HealthAPI do
   end
 
   defp get_disk_info(data_dir) do
-    {df_output, 0} = System.cmd("df", ["-h", data_dir])
-    df_lines = String.split(df_output, "\n")
+    case safe_cmd("df", ["-h", data_dir]) do
+      {:ok, df_output} ->
+        df_lines = String.split(df_output, "\n")
 
-    case Enum.at(df_lines, 1) do
-      nil -> %{error: "Cannot parse df output"}
-      line -> parse_df_line(line)
+        case Enum.at(df_lines, 1) do
+          nil -> %{error: "Cannot parse df output"}
+          line -> parse_df_line(line)
+        end
+
+      {:error, _} ->
+        %{error: "df unavailable"}
     end
   end
 
@@ -427,19 +451,11 @@ defmodule DataDiode.HealthAPI do
   end
 
   defp get_cpu_usage do
-    # Parse from /proc/stat or use top
-    try do
-      case System.cmd("sh", ["-c", "top -bn1 | grep 'Cpu(s)' | awk '{print $2}'"]) do
-        {output, 0} ->
-          String.trim(output)
-
-        _ ->
-          "unknown"
-      end
-    rescue
-      _ ->
-        # Command not available on this platform (e.g., macOS)
-        "unknown"
+    # `top` is not part of every userland (the release image ships without
+    # procps), so a missing binary is an expected condition, not a crash.
+    case safe_cmd("sh", ["-c", "top -bn1 | grep 'Cpu(s)' | awk '{print $2}'"]) do
+      {:ok, output} -> String.trim(output)
+      {:error, _} -> "unknown"
     end
   end
 
@@ -459,28 +475,97 @@ defmodule DataDiode.HealthAPI do
 
   @spec authenticate_request(Plug.Conn.t()) :: boolean()
   defp authenticate_request(conn) do
-    token = get_req_header(conn, "x-auth-token")
     expected_token = Application.get_env(:data_diode, :health_api_auth_token)
 
-    # If no token is configured, allow all requests
-    if expected_token == nil do
-      true
-    else
-      case token do
-        [^expected_token] -> true
-        _ -> false
-      end
+    allow_unauth =
+      Application.get_env(:data_diode, :health_api_allow_unauthenticated_control, false)
+
+    cond do
+      # A configured token is the only way to authorise a control action.
+      is_binary(expected_token) and expected_token != "" ->
+        case get_req_header(conn, "x-auth-token") do
+          # Constant-time comparison: a byte-by-byte `==` leaks how much of the
+          # token matched, which is enough to recover it one byte at a time.
+          [token] -> Plug.Crypto.secure_compare(token, expected_token)
+          _ -> false
+        end
+
+      # Explicit, documented opt-in for local development. Never inferred from a
+      # missing configuration: restart/shutdown run `shutdown` as root.
+      allow_unauth == true ->
+        true
+
+      true ->
+        false
     end
   end
 
+  @doc false
+  # Builds the Plug.Cowboy options. Binds loopback by default: the control
+  # endpoints must not be reachable from the untrusted side of the diode, and a
+  # default of "all interfaces" is how a monitoring port becomes a remote
+  # shutdown button.
+  @spec cowboy_options() :: keyword()
+  def cowboy_options do
+    [port: 4000, ip: parse_bind(Application.get_env(:data_diode, :health_api_bind))]
+  end
+
+  defp parse_bind(nil), do: {127, 0, 0, 1}
+  defp parse_bind(ip) when is_tuple(ip), do: ip
+
+  defp parse_bind(ip) when is_binary(ip) do
+    case :inet.parse_address(String.to_charlist(ip)) do
+      {:ok, addr} -> addr
+      _ -> {127, 0, 0, 1}
+    end
+  end
+
+  @doc false
+  # Runs an external command, returning an error instead of raising when the
+  # binary is missing or fails. The release image ships a minimal userland, so
+  # `uptime`/`top` may not exist; a health endpoint that 500s when a probe is
+  # unavailable is worse than one that reports the probe as unknown.
+  @spec safe_cmd(String.t(), [String.t()]) :: {:ok, String.t()} | {:error, term()}
+  def safe_cmd(cmd, args) do
+    case System.cmd(cmd, args, stderr_to_stdout: true) do
+      {output, 0} -> {:ok, output}
+      {output, code} -> {:error, {:exit_status, code, output}}
+    end
+  rescue
+    error -> {:error, error}
+  end
+
   # Control actions
+
+  # A control action that cannot run must not crash the request process, and it
+  # must not look like it worked: the shipped alpine image has no `shutdown`
+  # binary, so a 200 without this check was a silent no-op.
+  defp control_command_available? do
+    System.find_executable("shutdown") != nil
+  end
+
+  defp run_control_command(cmd, args) do
+    case safe_cmd(cmd, args) do
+      {:ok, _out} ->
+        :ok
+
+      {:error, %ErlangError{original: :enoent}} ->
+        Logger.error("HealthAPI: '#{cmd}' is not available on this host — nothing happened")
+
+      {:error, {:exit_status, code, out}} ->
+        Logger.error("HealthAPI: '#{cmd}' failed with status #{code}: #{String.trim(out)}")
+
+      {:error, other} ->
+        Logger.error("HealthAPI: '#{cmd}' failed: #{inspect(other)}")
+    end
+  end
 
   defp trigger_graceful_restart do
     spawn(fn ->
       Logger.warning("HealthAPI: Graceful restart requested via API")
       # Give time for response
       Process.sleep(10_000)
-      System.cmd("shutdown", ["-r", "+1"])
+      run_control_command("shutdown", ["-r", "+1"])
     end)
   end
 
@@ -489,7 +574,7 @@ defmodule DataDiode.HealthAPI do
       Logger.warning("HealthAPI: Graceful shutdown requested via API")
       # Give time for response
       Process.sleep(10_000)
-      System.cmd("shutdown", ["-h", "+1"])
+      run_control_command("shutdown", ["-h", "+1"])
     end)
   end
 

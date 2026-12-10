@@ -35,7 +35,8 @@ defmodule DataDiode.ProtocolDefinitions do
   # Basically, 0x1X - 0xEX.
   # Simplest: Any valid Control Packet.
   def matches?(:mqtt, <<packet_type::size(4), _flags::size(4), _rest::binary>>)
-      when packet_type >= 1 and packet_type <= 14, do: true
+      when packet_type >= 1 and packet_type <= 14,
+      do: true
 
   def matches?(:mqtt, _), do: false
 

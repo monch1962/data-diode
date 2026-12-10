@@ -20,7 +20,8 @@ defmodule DataDiode.NetworkHelpers do
   def parse_ip_address("0.0.0.0"), do: :any
 
   def parse_ip_address({a, b, c, d} = ip)
-      when is_integer(a) and is_integer(b) and is_integer(c) and is_integer(d), do: ip
+      when is_integer(a) and is_integer(b) and is_integer(c) and is_integer(d),
+      do: ip
 
   def parse_ip_address(ip_str) when is_binary(ip_str) do
     case :inet.parse_address(String.to_charlist(ip_str)) do

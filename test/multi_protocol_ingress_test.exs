@@ -21,6 +21,14 @@ defmodule DataDiode.MultiProtocolIngressTest do
     Application.put_env(:data_diode, :s2_port, s2_port)
     {:ok, enc_pid} = DataDiode.S1.Encapsulator.start_link(name: :enc_multi_isolated)
 
+    # The per-IP limiter is one global process shared with every other test in
+    # the suite: another test flooding 127.0.0.1 inside the same one-second
+    # window would drop these packets before they ever reach the encapsulator,
+    # making this test fail depending on run order.
+    if Process.whereis(DataDiode.RateLimiter) do
+      DataDiode.RateLimiter.reset_ip("127.0.0.1")
+    end
+
     # Point TCP handlers to our isolated encapsulator
     Application.put_env(:data_diode, :encapsulator, enc_pid)
 

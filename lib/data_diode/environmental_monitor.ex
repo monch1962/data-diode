@@ -127,8 +127,11 @@ defmodule DataDiode.EnvironmentalMonitor do
   @spec handle_call(:get_state, GenServer.from(), state()) ::
           {:reply, environmental_readings(), state()}
   def handle_call(:get_state, _from, state) do
-    # Get readings without making GenServer calls (avoid deadlock)
-    current = monitor_all_zones(state.thermal_state)
+    # Pass the state explicitly. A nil thermal_state made monitor_all_zones/1
+    # fall back to a GenServer.call on this very process, which crashes the
+    # monitor ("process attempted to call itself") and takes the health endpoint
+    # with it until the supervisor restarts it.
+    current = monitor_all_zones(state.thermal_state || @normal_state)
     {:reply, current, state}
   end
 
@@ -265,13 +268,26 @@ defmodule DataDiode.EnvironmentalMonitor do
 
   defp evaluate_conditions_in_priority_order(readings, thermal_state) do
     cond do
-      handle_critical_hot?(readings) -> handle_critical_hot(readings)
-      handle_warning_hot?(readings, thermal_state) -> handle_warning_hot(readings)
-      handle_critical_cold?(readings) -> handle_critical_cold(readings)
-      handle_warning_cold?(readings, thermal_state) -> handle_warning_cold(readings)
-      handle_critical_humidity?(readings) -> handle_critical_humidity(readings)
-      handle_warning_humidity?(readings) -> handle_warning_humidity(readings)
-      true -> handle_normal_conditions(readings, thermal_state)
+      handle_critical_hot?(readings) ->
+        handle_critical_hot(readings)
+
+      handle_warning_hot?(readings, thermal_state) ->
+        handle_warning_hot(readings, thermal_state)
+
+      handle_critical_cold?(readings) ->
+        handle_critical_cold(readings, thermal_state)
+
+      handle_warning_cold?(readings, thermal_state) ->
+        handle_warning_cold(readings, thermal_state)
+
+      handle_critical_humidity?(readings) ->
+        handle_critical_humidity(readings)
+
+      handle_warning_humidity?(readings) ->
+        handle_warning_humidity(readings)
+
+      true ->
+        handle_normal_conditions(readings, thermal_state)
     end
   end
 
@@ -285,22 +301,22 @@ defmodule DataDiode.EnvironmentalMonitor do
 
   defp handle_warning_hot?(readings, state), do: any_warning_hot?(readings, state)
 
-  defp handle_warning_hot(readings) do
-    activate_cooling_mode()
+  defp handle_warning_hot(readings, thermal_state) do
+    activate_cooling_mode(thermal_state)
     Map.put(readings, :status, :warning_hot)
   end
 
   defp handle_critical_cold?(readings), do: any_critical_cold?(readings)
 
-  defp handle_critical_cold(readings) do
-    activate_heating_mode()
+  defp handle_critical_cold(readings, thermal_state) do
+    activate_heating_mode(thermal_state)
     Map.put(readings, :status, :critical_cold)
   end
 
   defp handle_warning_cold?(readings, state), do: any_warning_cold?(readings, state)
 
-  defp handle_warning_cold(readings) do
-    activate_heating_mode()
+  defp handle_warning_cold(readings, thermal_state) do
+    activate_heating_mode(thermal_state)
     Map.put(readings, :status, :warning_cold)
   end
 
@@ -422,9 +438,7 @@ defmodule DataDiode.EnvironmentalMonitor do
 
   # Mitigation actions
 
-  defp activate_cooling_mode do
-    current_state = get_thermal_state_from_server()
-
+  defp activate_cooling_mode(current_state) do
     if current_state != @cooling_state do
       Logger.warning("EnvironmentalMonitor: Activating cooling mode")
       update_thermal_state(@cooling_state)
@@ -440,9 +454,7 @@ defmodule DataDiode.EnvironmentalMonitor do
     end
   end
 
-  defp activate_heating_mode do
-    current_state = get_thermal_state_from_server()
-
+  defp activate_heating_mode(current_state) do
     if current_state != @heating_state do
       Logger.warning("EnvironmentalMonitor: Activating heating mode")
       update_thermal_state(@heating_state)

@@ -84,9 +84,11 @@ defmodule DataDiode.PowerMonitorTest do
     end
 
     test "detects critical battery condition" do
-      # The PowerMonitor should detect critical battery from the fixture
-      pid = Process.whereis(DataDiode.PowerMonitor)
-      assert Process.alive?(pid)
+      # The PowerMonitor is supervised by the app and can be mid-restart when a
+      # previous test's fixture changed the power-supply path; Process.whereis/1
+      # then returns nil and this test fails purely on run order.
+      pid = wait_for_process(DataDiode.PowerMonitor, 2_000)
+      assert is_pid(pid), "PowerMonitor never came up"
 
       # Trigger a monitoring cycle
       Process.sleep(200)
@@ -757,6 +759,28 @@ defmodule DataDiode.PowerMonitorTest do
       assert :on_battery in valid_statuses
       assert :on_line in valid_statuses
       assert :unknown in valid_statuses
+    end
+  end
+
+  # Waits for a supervised process to be registered, tolerating the restart
+  # window after another test's fixture forced a configuration change.
+  defp wait_for_process(name, timeout_ms) do
+    deadline = System.monotonic_time(:millisecond) + timeout_ms
+    do_wait_for_process(name, deadline)
+  end
+
+  defp do_wait_for_process(name, deadline) do
+    case Process.whereis(name) do
+      nil ->
+        if System.monotonic_time(:millisecond) < deadline do
+          Process.sleep(50)
+          do_wait_for_process(name, deadline)
+        else
+          nil
+        end
+
+      pid ->
+        pid
     end
   end
 end

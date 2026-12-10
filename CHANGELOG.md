@@ -7,6 +7,56 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+#### Red-team round 1 — health/control API and S1 ingress (R1–R10)
+
+An adversarial review of the two surfaces an attacker can actually reach: the
+HTTP monitoring API and the S1 packet path. Every finding is covered by a test
+in `test/attack_round1_test.exs`.
+
+- **The control endpoints failed open.** With no token configured they accepted
+  any caller, and `config/runtime.exs` supplied a literal default token that is
+  published in this repository, so any deployment that never set
+  `HEALTH_API_TOKEN` accepted a known credential on the endpoint that powers the
+  node down. There is now no default: a missing token disables the control
+  endpoints (`403`) and logs a warning at startup. Unauthenticated control is an
+  explicit `health_api_allow_unauthenticated_control` opt-in.
+- **The token was compared with `==`**, leaking how much of it matched (a
+  byte-at-a-time oracle) and raising on a length mismatch. Now
+  `Plug.Crypto.secure_compare/2`.
+- **The API listened on every interface** (`port: 4000`, no bind address), so
+  the control endpoints were reachable from the untrusted side of the diode.
+  Default is now `127.0.0.1`; `HEALTH_API_BIND` is an explicit override.
+- **`/api/health` returned 500 whenever a probe binary was missing.** The health
+  endpoint raised on `System.cmd("uptime")` and `System.cmd("df")`, and the
+  shipped image is an alpine release stage without `procps` — monitoring was
+  broken in the exact deployment it exists for. Probe failures now degrade to
+  `"unknown"` / `{error: ...}`, and `procps` is added to the runtime image.
+- **Ingress payloads were unbounded in practice.** The 1 MB TCP limit allowed a
+  payload the encapsulator would checksum and then hand to the kernel as an
+  undeliverable UDP datagram, inside a single GenServer, logging two INFO lines
+  per packet. Payloads are bounded to 65 497 bytes before any work; per-packet
+  success logging is now `debug`, and warnings are sampled.
+- **A down S2 stalled all of S1.** The send path slept in retry backoffs inside
+  the encapsulator process. It now makes one attempt and counts the failure.
+- **The per-IP rate limiter's map was unbounded** and keyed on a value an
+  attacker controls on UDP ingress. It is capped at 10 000 addresses with
+  oldest-window eviction; the global bucket remains the ceiling.
+- **The environmental monitor called itself** when `thermal_state` was `nil`
+  ("process attempted to call itself"), crashing the monitor and taking
+  `/api/health` with it. The state is now threaded through the evaluation path.
+
+#### Dependencies
+
+- Cleared all reported advisories (cowlib HPACK/QPACK memory-exhaustion DoS and
+  header-list amplification, `cow_link` header smuggling, `plug_crypto` secret
+  exposure, `ssl_verify_fun` wildcard certificate matching) by updating
+  `cowboy`, `cowlib`, `plug`, `plug_crypto` and `ssl_verify_fun`. `mix hex.audit`
+  is clean.
+- The fixed cowlib requires **Erlang/OTP 27**, so the toolchain moves to
+  Elixir 1.18 / OTP 27 (`mix.exs`, `Dockerfile`, CI and README updated together).
+
 ### Added
 
 #### Comprehensive Testing Infrastructure

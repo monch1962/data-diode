@@ -120,25 +120,39 @@ defmodule DataDiode.OTHardeningTest do
     GenServer.stop(pid)
   end
 
-  test "S1.Encapsulator handles UDP send failures" do
-    name = :udp_fail_test
-    # Pass a closed socket to force failure (or just use a dummy pid if we can)
-    # Actually, we can just use GenServer.cast with a valid state but a closed socket
+  test "S1.Encapsulator survives UDP send failures and reports them" do
+    # A down S2 must not crash the pipeline, and the failure must stay observable
+    # without logging one line per packet. Warnings on this path are sampled, so
+    # the deterministic signal is the metric, not the log line.
+    src = "10.99.0.1"
+    DataDiode.RateLimiter.reset_ip(src)
+
     {:ok, socket} = :gen_udp.open(0)
     :gen_udp.close(socket)
 
-    # We need to manually start it with the bad socket to hit the handle_cast branch
     {:ok, pid} = GenServer.start_link(DataDiode.S1.Encapsulator, :ok)
-    # Replace the socket in state
     :sys.replace_state(pid, fn state -> %{state | socket: socket} end)
 
-    assert capture_log(fn ->
-             GenServer.cast(pid, {:send, "127.0.0.1", 80, "payload"})
-             # Give it time to process the cast
-             Process.sleep(50)
-           end) =~ "Failed to send packet"
+    before = udp_send_errors()
+
+    for _ <- 1..5 do
+      GenServer.cast(pid, {:send, src, 80, "payload"})
+    end
+
+    # Barrier: every cast above has been handled when this returns.
+    :sys.get_state(pid)
+
+    assert udp_send_errors() > before, "a failed send was not counted"
+    assert Process.alive?(pid), "the encapsulator died on a send failure"
 
     GenServer.stop(pid)
+    DataDiode.RateLimiter.reset_ip(src)
+  end
+
+  defp udp_send_errors do
+    Agent.get(DataDiode.Metrics, fn state ->
+      Map.get(state.rejection_reasons, "udp_send", 0)
+    end)
   end
 
   test "S1.Encapsulator respects protocol allow-list" do

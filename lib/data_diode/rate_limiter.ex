@@ -32,8 +32,12 @@ defmodule DataDiode.RateLimiter do
   @default_max_packets_per_second 100
   @window_size_ms 1000
   @cleanup_interval_ms 60_000
+  # Cap on tracked source addresses. Without it the table is an attacker-chosen
+  # cardinality: UDP sources are trivially spoofed, and each new address buys a
+  # fresh window plus a permanent map entry until the next cleanup.
+  @max_tracked_ips 10_000
 
-  defstruct [:max_packets, :window_ms, :ip_counts, :last_cleanup]
+  defstruct [:max_packets, :window_ms, :ip_counts, :last_cleanup, :max_tracked_ips]
 
   @type ip :: String.t()
   @type ip_count :: {non_neg_integer(), integer()}
@@ -47,12 +51,14 @@ defmodule DataDiode.RateLimiter do
   @impl true
   def init(opts) do
     max_packets = Keyword.get(opts, :max_packets_per_second, @default_max_packets_per_second)
+    max_tracked = Keyword.get(opts, :max_tracked_ips, @max_tracked_ips)
 
     state = %__MODULE__{
       max_packets: max_packets,
       window_ms: @window_size_ms,
       ip_counts: %{},
-      last_cleanup: System.monotonic_time(:millisecond)
+      last_cleanup: System.monotonic_time(:millisecond),
+      max_tracked_ips: max_tracked
     }
 
     schedule_cleanup()
@@ -131,13 +137,42 @@ defmodule DataDiode.RateLimiter do
     {:noreply, new_state}
   end
 
+  @doc """
+  Maximum number of source addresses tracked at once.
+  """
+  @spec max_tracked_ips() :: pos_integer()
+  def max_tracked_ips, do: @max_tracked_ips
+
   # Private functions
+
+  # Keeps the table bounded. Evicts the oldest windows in one batch rather than
+  # one entry per insert, which would make every packet after the cap an O(n)
+  # scan. Eviction is preferred over refusing new addresses: a refusal would let
+  # an attacker fill the table and lock legitimate clients out.
+  defp enforce_cap(counts, max) when is_integer(max) and max > 0 do
+    if map_size(counts) > max do
+      evict = max(div(max, 10), 1)
+
+      counts
+      |> Enum.sort_by(fn {_ip, {_count, window_start}} -> window_start end)
+      |> Enum.drop(evict)
+      |> Map.new()
+    else
+      counts
+    end
+  end
+
+  defp enforce_cap(counts, _max), do: counts
 
   defp check_and_update(ip_address, now, state) do
     case Map.get(state.ip_counts, ip_address) do
       nil ->
         # First packet from this IP in current window
-        new_counts = Map.put(state.ip_counts, ip_address, {1, now})
+        new_counts =
+          state.ip_counts
+          |> Map.put(ip_address, {1, now})
+          |> enforce_cap(state.max_tracked_ips)
+
         new_state = %{state | ip_counts: new_counts}
         {:allow, new_state}
 

@@ -3,7 +3,7 @@
 # This stage compiles the Elixir application and creates a self-contained release.
 #
 # FROM hexpm/elixir:1.16.1-erlang-26.2.2-alpine-3.18.4 AS build_stage
-FROM hexpm/elixir:1.18.4-erlang-26.2.2-alpine-3.18.4 AS build_stage
+FROM hexpm/elixir:1.18.4-erlang-27.2.4-alpine-3.24.1 AS build_stage
 
 # Set the environment to production
 ENV MIX_ENV=prod
@@ -42,10 +42,10 @@ RUN mix compile && \
 # This stage takes the minimal Erlang runtime and copies only the compiled release
 # from the build stage, significantly reducing the final image size.
 #
-FROM alpine:3.18.4 AS release_stage
+FROM alpine:3.24.1 AS release_stage
 
 # Install the Erlang/Elixir runtime dependencies (e.g., required by a release)
-RUN apk add --no-cache bash openssl ncurses-libs iproute2
+RUN apk add --no-cache bash openssl ncurses-libs iproute2 procps libstdc++
 
 # Set the working directory
 WORKDIR /app
@@ -58,7 +58,9 @@ ENV LISTEN_PORT_S2=42001
 
 # Copy the compiled release from the build stage.
 # Replace `your_app_name` with the actual name of your Elixir application (from mix.exs)
-COPY --from=build_stage _build/prod/rel/data_diode/ ./
+# COPY --from paths resolve against the build stage's root, not its WORKDIR:
+# without the /app prefix this step fails with "no such file or directory".
+COPY --from=build_stage /app/_build/prod/rel/data_diode/ ./
 
 # Copy operational scripts from the build stage
 COPY --from=build_stage /app/bin/*.sh ./bin/

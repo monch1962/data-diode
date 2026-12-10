@@ -158,10 +158,17 @@ config :data_diode,
   heartbeat_timeout_ms: 360_000
 
 # API configuration
-# Generate secure token with: openssl rand -hex 32
+# Generate a secure token with: openssl rand -hex 32
+#
+# No default. A hard-coded fallback token is a published credential: every
+# deployment that did not override it accepts `POST /api/shutdown` from anyone
+# who has read this repository. With no token set, the control endpoints are
+# refused (see DataDiode.HealthAPI) and startup logs a warning.
 config :data_diode,
-  health_api_auth_token:
-    System.get_env("HEALTH_API_TOKEN", "insecure_change_this_token_in_production")
+  health_api_auth_token: System.get_env("HEALTH_API_TOKEN"),
+  # Loopback unless explicitly overridden: the monitoring port must not be
+  # reachable from the untrusted side of the diode.
+  health_api_bind: System.get_env("HEALTH_API_BIND")
 
 # Alert file for power/environmental events
 config :data_diode,
